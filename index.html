@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f3efe6">
+<title>炸图排班</title>
+<style>
+  :root {
+    --bg: #f3efe6;
+    --fg: #241c14;
+    --card: #fffdf8;
+    --muted: #6d645a;
+    --line: #ddd4c6;
+    --primary: #1f4f48;
+    --primary-fg: #f7f3ea;
+    --secondary: #e6e0d4;
+    --special: #e05a12;
+    --special-bg: #fff4ec;
+    --special-ink: #7c2d12;
+    --draft: #7a4e00;
+    --draft-bg: #fff8e8;
+    --draft-line: #e3b341;
+    --ok-bg: #e5f2ef;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif;
+    line-height: 1.45;
+  }
+  button, a { font-family: inherit; }
+  button { cursor: pointer; }
+  .wrap {
+    max-width: 28rem;
+    margin: 0 auto;
+    min-height: 100dvh;
+    padding: max(0.75rem, env(safe-area-inset-top)) 1rem max(1.5rem, env(safe-area-inset-bottom));
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    margin: 0 -1rem 1rem;
+    padding: 0.75rem 1rem 0.75rem;
+    background: color-mix(in srgb, var(--bg) 92%, transparent);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  }
+  .top { display: flex; justify-content: space-between; gap: 0.75rem; }
+  .kicker, .clock-label, .hint, .legend, footer { color: var(--muted); font-size: 0.75rem; }
+  h1 { margin: 0; font-size: 1.25rem; letter-spacing: -0.02em; }
+  .clock { text-align: right; }
+  .clock strong { font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+  .tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.25rem;
+    margin-top: 0.75rem;
+    padding: 0.25rem;
+    background: var(--secondary);
+    border-radius: 1rem;
+  }
+  .tabs button, .month-switch button, .ghost, .icon {
+    border: 0;
+    background: transparent;
+    color: var(--fg);
+  }
+  .tabs button {
+    height: 2.5rem;
+    border-radius: 0.75rem;
+    font-size: 0.95rem;
+    font-weight: 600;
+  }
+  .tabs button[aria-pressed="true"] { background: var(--primary); color: var(--primary-fg); }
+  .day-nav { display: flex; align-items: center; gap: 0.5rem; }
+  .icon {
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    font-size: 1.25rem;
+  }
+  .icon:disabled { opacity: 0.35; }
+  .day-nav .center { flex: 1; text-align: center; }
+  .day-nav .date { margin: 0; font-size: 1.5rem; font-weight: 650; letter-spacing: -0.02em; }
+  .row-between, .shift-head, .brand, footer { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+  .row-between { margin: 0.75rem 0; }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 999px;
+    padding: 0.25rem 0.65rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  .pill.ok { background: var(--ok-bg); color: var(--primary); }
+  .pill.draft { background: var(--draft-bg); color: var(--draft); border: 1px dashed var(--draft-line); }
+  .ghost {
+    height: 2.25rem;
+    padding: 0 0.75rem;
+    border-radius: 0.7rem;
+    border: 1px solid var(--line);
+    background: var(--card);
+    font-size: 0.875rem;
+  }
+  .banner, .quiet, .empty, .shift, .cal {
+    border-radius: 1rem;
+    background: var(--card);
+  }
+  .banner {
+    margin-bottom: 0.75rem;
+    padding: 0.75rem 0.9rem;
+    background: var(--draft-bg);
+    color: #6a4508;
+    border: 1px dashed var(--draft-line);
+    font-size: 0.9rem;
+  }
+  .specials {
+    margin-bottom: 0.75rem;
+    padding: 0.75rem 0.9rem;
+    border-radius: 1rem;
+    border: 1px solid #f0b089;
+    background: var(--special-bg);
+    color: var(--special-ink);
+  }
+  .specials p, .quiet { margin: 0; }
+  .specials ul { margin: 0.35rem 0 0; padding: 0; list-style: none; font-weight: 600; font-size: 0.9rem; }
+  .quiet, .empty { padding: 0.85rem 0.9rem; margin-bottom: 0.75rem; font-size: 0.9rem; color: var(--muted); }
+  .empty { text-align: center; padding: 2rem 1rem; color: var(--fg); }
+  .empty p { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.9rem; }
+  .shift { padding: 0.75rem; margin-bottom: 0.75rem; box-shadow: 0 1px 0 rgba(0,0,0,0.03); }
+  .when .label { margin: 0; color: var(--muted); font-size: 0.75rem; }
+  .when h2 { margin: 0; font-size: 1.125rem; }
+  .pic {
+    background: #e7e5e1;
+    color: #333;
+    border-radius: 999px;
+    padding: 0.35rem 0.75rem;
+    font-size: 0.875rem;
+  }
+  .pic span { color: #666; font-size: 0.75rem; }
+  .brands { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.75rem; }
+  .brand { border-radius: 0.75rem; padding: 0.7rem 0.75rem; }
+  .brand .name { margin: 0; font-size: 0.7rem; opacity: 0.7; font-weight: 600; }
+  .brand .post { margin: 0; font-size: 1.125rem; font-weight: 700; line-height: 1.25; }
+  .tag {
+    flex: none;
+    background: var(--special);
+    color: white;
+    border-radius: 999px;
+    padding: 0.15rem 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+  }
+  .legend { margin: 0.25rem 0.25rem 0; line-height: 1.55; }
+  .month-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-bottom: 0.75rem; }
+  .month-switch button {
+    text-align: left;
+    border-radius: 1rem;
+    border: 1px solid var(--line);
+    background: var(--card);
+    padding: 0.6rem 0.75rem;
+  }
+  .month-switch button strong { display: block; }
+  .month-switch button span { font-size: 0.75rem; color: var(--muted); }
+  .month-switch button[aria-pressed="true"] { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+  .month-switch button[aria-pressed="true"] span { color: color-mix(in srgb, var(--primary-fg) 80%, transparent); }
+  .month-switch button.draft-tab { border-style: dashed; }
+  .cal { padding: 0.75rem; }
+  .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.25rem; }
+  .wd { text-align: center; color: var(--muted); font-size: 0.75rem; padding: 0.25rem 0; }
+  .cell {
+    min-height: 3.5rem;
+    border-radius: 0.75rem;
+    border: 1px solid transparent;
+    background: #f7f4ee;
+    color: var(--fg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.875rem;
+    padding: 0.15rem;
+  }
+  .cell strong { font-weight: 600; }
+  .cell small { font-size: 0.65rem; line-height: 1; color: var(--muted); }
+  .cell .dot { width: 0.4rem; height: 0.4rem; border-radius: 999px; background: var(--special); margin-top: 0.2rem; }
+  .cell.today { border-color: var(--primary); }
+  .cell.selected { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+  .cell.selected small { color: inherit; opacity: 0.85; }
+  .cell.selected .dot { background: #ffd7bf; }
+  .cell.draft { border-style: dashed; border-color: color-mix(in srgb, var(--draft-line) 80%, white); background: #fffaf0; }
+  .key { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; margin-top: 0.75rem; }
+  .key i { display: inline-block; width: 0.4rem; height: 0.4rem; border-radius: 999px; background: var(--special); margin-right: 0.3rem; }
+  footer { margin-top: 1.5rem; padding: 0 0.25rem; }
+  footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="top">
+      <div>
+        <div class="kicker">CS · 只读</div>
+        <h1>炸图排班</h1>
+      </div>
+      <div class="clock">
+        <div class="clock-label">吉隆坡 UTC+8</div>
+        <strong id="clock"></strong>
+      </div>
+    </div>
+    <div class="tabs">
+      <button type="button" id="tab-day" aria-pressed="true">当日</button>
+      <button type="button" id="tab-month" aria-pressed="false">月历</button>
+    </div>
+  </header>
+  <div id="view"></div>
+  <footer>
+    <span>数据在这个文件里，不写回表格。</span>
+    <a id="sheet" href="#" target="_blank" rel="noopener noreferrer">打开表格</a>
+  </footer>
+</div>
+<script id="schedule-data" type="application/json">{"sheetUrl":"https://docs.google.com/spreadsheets/d/1bubQx7Fj9GSWH2qwFOIgxj1x0c1KTAcKIdsfpcNMVQE/edit#gid=1619265614","months":[{"id":"2026-11","year":2026,"month":11,"title":"November 2026","status":"confirmed","days":[{"date":"2026-11-01","slots":{"VIP33":{"am":"-","pm":"-"},"Joker101":{"am":"-","pm":"-"},"96HKD":{"am":"-","pm":"-"}},"pic":{"am":"-","pm":"-"}},{"date":"2026-11-02","slots":{"VIP33":{"am":"-","pm":"-"},"Joker101":{"am":"-","pm":"-"},"96HKD":{"am":"-","pm":"-"}},"pic":{"am":"-","pm":"-"}},{"date":"2026-11-03","slots":{"VIP33":{"am":"Special","pm":"洗钱图"},"Joker101":{"am":"Special","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"SPEI"}},{"date":"2026-11-04","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"XINYAN"}},{"date":"2026-11-05","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"XINYAN"}},{"date":"2026-11-06","slots":{"VIP33":{"am":"Promotion","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"XINYAN"}},{"date":"2026-11-07","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Promotion","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"SPEI","pm":"XINYAN"}},{"date":"2026-11-08","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Promotion","pm":"洗钱图"}},"pic":{"am":"SPEI","pm":"XINYAN"}},{"date":"2026-11-09","slots":{"VIP33":{"am":"Promotion","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"SPEI","pm":"ROY"}},{"date":"2026-11-10","slots":{"VIP33":{"am":"Share Event","pm":"洗钱图"},"Joker101":{"am":"Promotion (Double Day)","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"SPEI","pm":"ROY"}},{"date":"2026-11-11","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"Promotion (Double Day)"},"96HKD":{"am":"Share Event","pm":"洗钱图"}},"pic":{"am":"SPEI","pm":"ROY"}},{"date":"2026-11-12","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Promotion","pm":"洗钱图"}},"pic":{"am":"SPEI","pm":"ROY"}},{"date":"2026-11-13","slots":{"VIP33":{"am":"Promotion","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"XINYAN","pm":"ROY"}},{"date":"2026-11-14","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"Promotion"}},"pic":{"am":"XINYAN","pm":"ROY"}},{"date":"2026-11-15","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Share Event","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"XINYAN","pm":"ROY"}},{"date":"2026-11-16","slots":{"VIP33":{"am":"Tips图","pm":"Promotion"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"XINYAN","pm":"SPEI"}},{"date":"2026-11-17","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Promotion","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"XINYAN","pm":"SPEI"}},{"date":"2026-11-18","slots":{"VIP33":{"am":"Promotion","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"SPEI"}},{"date":"2026-11-19","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Promotion","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"XINYAN"}},{"date":"2026-11-20","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"XINYAN"}},{"date":"2026-11-21","slots":{"VIP33":{"am":"尋寶任務啟動","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"XINYAN"}},{"date":"2026-11-22","slots":{"VIP33":{"am":"尋寶任務啟動","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"Promotion"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"XINYAN"}},{"date":"2026-11-23","slots":{"VIP33":{"am":"Promotion","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"SPEI","pm":"ROY"}},{"date":"2026-11-24","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Share Event","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"SPEI","pm":"ROY"}},{"date":"2026-11-25","slots":{"VIP33":{"am":"Share Event","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Promotion","pm":"洗钱图"}},"pic":{"am":"XINYAN","pm":"ROY"}},{"date":"2026-11-26","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Promotion","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"XINYAN","pm":"ROY"}},{"date":"2026-11-27","slots":{"VIP33":{"am":"Promotion","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"XINYAN","pm":"ROY"}},{"date":"2026-11-28","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"XINYAN","pm":"SPEI"}},{"date":"2026-11-29","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Promotion","pm":"洗钱图"}},"pic":{"am":"XINYAN","pm":"SPEI"}},{"date":"2026-11-30","slots":{"VIP33":{"am":"Tips图","pm":"Promotion"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Share Event","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"XINYAN"}}]},{"id":"2026-12","year":2026,"month":12,"title":"December 2026","status":"draft","days":[{"date":"2026-12-01","slots":{"VIP33":{"am":"Promotion","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"XINYAN"}},{"date":"2026-12-02","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Promotion","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"XINYAN"}},{"date":"2026-12-03","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Share Event","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"XINYAN"}},{"date":"2026-12-04","slots":{"VIP33":{"am":"Tips图","pm":"Promotion"},"Joker101":{"am":"Promotion","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"XINYAN"}},{"date":"2026-12-05","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Promotion","pm":"洗钱图"}},"pic":{"am":"SPEI","pm":"XINYAN"}},{"date":"2026-12-06","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Promotion","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"SPEI","pm":"XINYAN"}},{"date":"2026-12-07","slots":{"VIP33":{"am":"Promotion","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"SPEI","pm":"ROY"}},{"date":"2026-12-08","slots":{"VIP33":{"am":"Promotion","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Promotion","pm":"洗钱图"}},"pic":{"am":"SPEI","pm":"ROY"}},{"date":"2026-12-09","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Share Event","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"SPEI"}},{"date":"2026-12-10","slots":{"VIP33":{"am":"Promotion","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"SPEI"}},{"date":"2026-12-11","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Promotion (Double Day)","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"SPEI"}},{"date":"2026-12-12","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"Promotion (Double Day)"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"SPEI"}},{"date":"2026-12-13","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"SPEI","pm":"XINYAN"}},{"date":"2026-12-14","slots":{"VIP33":{"am":"Promotion","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Promotion","pm":"洗钱图"}},"pic":{"am":"SPEI","pm":"XINYAN"}},{"date":"2026-12-15","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"XINYAN"}},{"date":"2026-12-16","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Promotion","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"XINYAN"}},{"date":"2026-12-17","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Share Event","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"XINYAN"}},{"date":"2026-12-18","slots":{"VIP33":{"am":"Promotion","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"XINYAN"}},{"date":"2026-12-19","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Promotion","pm":"洗钱图"}},"pic":{"am":"SPEI","pm":"ROY"}},{"date":"2026-12-20","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"Promotion"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"SPEI","pm":"ROY"}},{"date":"2026-12-21","slots":{"VIP33":{"am":"Share Event","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"SPEI","pm":"ROY"}},{"date":"2026-12-22","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Promotion","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"XINYAN","pm":"ROY"}},{"date":"2026-12-23","slots":{"VIP33":{"am":"Promotion","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"XINYAN","pm":"ROY"}},{"date":"2026-12-24","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"XINYAN","pm":"SPEI"}},{"date":"2026-12-25","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"Promotion"}},"pic":{"am":"XINYAN","pm":"SPEI"}},{"date":"2026-12-26","slots":{"VIP33":{"am":"Tips图","pm":"Promotion"},"Joker101":{"am":"Promotion","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"SPEI","pm":"XINYAN"}},{"date":"2026-12-27","slots":{"VIP33":{"am":"Promotion","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"SPEI","pm":"XINYAN"}},{"date":"2026-12-28","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Share Event","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"XINYAN"}},{"date":"2026-12-29","slots":{"VIP33":{"am":"Promotion","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"SPEI"}},{"date":"2026-12-30","slots":{"VIP33":{"am":"Share Event","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Promotion","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"SPEI"}},{"date":"2026-12-31","slots":{"VIP33":{"am":"Tips图","pm":"洗钱图"},"Joker101":{"am":"Tips图","pm":"洗钱图"},"96HKD":{"am":"Tips图","pm":"洗钱图"}},"pic":{"am":"ROY","pm":"SPEI"}}]}]}</script>
+<script>
+(function () {
+  var DATA = JSON.parse(document.getElementById("schedule-data").textContent);
+  var BRANDS = [
+    { id: "VIP33", tint: "#f6e7a2", ink: "#3f3508" },
+    { id: "Joker101", tint: "#e4d4f7", ink: "#3b2758" },
+    { id: "96HKD", tint: "#d3ebf8", ink: "#16384a" }
+  ];
+  var SLOTS = [
+    { id: "am", label: "上午", time: "7:00 AM" },
+    { id: "pm", label: "下午", time: "2:30 PM" }
+  ];
+  var WEEK = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
+  var WD = ["日", "一", "二", "三", "四", "五", "六"];
+  var months = DATA.months;
+  var bounds = monthBounds(months);
+  var params = new URLSearchParams(location.search);
+  var state = {
+    today: klToday(),
+    date: clamp(params.get("date") || klToday()),
+    view: params.get("view") === "month" ? "month" : "day",
+    visible: ""
+  };
+  state.visible = state.date.slice(0, 7);
+
+  document.getElementById("sheet").href = DATA.sheetUrl;
+  document.getElementById("sheet").addEventListener("click", function (event) {
+    var tg = window.Telegram && window.Telegram.WebApp;
+    if (tg && tg.openLink) {
+      event.preventDefault();
+      tg.openLink(DATA.sheetUrl);
+    }
+  });
+  document.getElementById("tab-day").addEventListener("click", function () { state.view = "day"; render(); });
+  document.getElementById("tab-month").addEventListener("click", function () { state.view = "month"; render(); });
+  tick();
+  setInterval(tick, 30000);
+  render();
+  setupTelegram();
+
+  function tick() {
+    document.getElementById("clock").textContent = klClock();
+  }
+
+  function render() {
+    var url = new URL(location.href);
+    url.searchParams.set("date", state.date);
+    url.searchParams.set("view", state.view);
+    history.replaceState(null, "", url);
+    document.getElementById("tab-day").setAttribute("aria-pressed", state.view === "day" ? "true" : "false");
+    document.getElementById("tab-month").setAttribute("aria-pressed", state.view === "month" ? "true" : "false");
+    document.getElementById("view").innerHTML = state.view === "day" ? dayHtml() : monthHtml();
+    bind();
+  }
+
+  function bind() {
+    var root = document.getElementById("view");
+    root.querySelectorAll("[data-date]").forEach(function (node) {
+      node.addEventListener("click", function () {
+        choose(node.getAttribute("data-date"), node.getAttribute("data-open") === "day");
+      });
+    });
+    root.querySelectorAll("[data-month]").forEach(function (node) {
+      node.addEventListener("click", function () {
+        state.visible = node.getAttribute("data-month");
+        render();
+      });
+    });
+    var back = root.querySelector("[data-today]");
+    if (back) back.addEventListener("click", function () { choose(klToday(), false); });
+  }
+
+  function choose(date, openDay) {
+    state.date = clamp(date);
+    state.visible = state.date.slice(0, 7);
+    if (openDay) state.view = "day";
+    render();
+  }
+
+  function dayHtml() {
+    var month = findMonth(state.date);
+    var day = month && month.days.find(function (item) { return item.date === state.date; });
+    var parts = state.date.split("-").map(Number);
+    var html = "";
+    html += '<div class="day-nav">';
+    html += icon("前一天", addDays(state.date, -1), state.date <= bounds.min, "‹");
+    html += '<div class="center"><p class="date">' + parts[1] + "月" + parts[2] + "日</p>";
+    html += '<div class="hint">' + WEEK[utcDay(parts[0], parts[1], parts[2])] + (state.date === state.today ? " · 今天" : "") + "</div></div>";
+    html += icon("后一天", addDays(state.date, 1), state.date >= bounds.max, "›");
+    html += "</div>";
+    html += '<div class="row-between"><span class="' + (month && month.status === "draft" ? "pill draft" : "pill ok") + '">';
+    html += month && month.status === "draft" ? "草案 · 未写入表格" : "已在表格";
+    html += "</span>";
+    if (state.date !== state.today) html += '<button type="button" class="ghost" data-today>回到今天</button>';
+    html += "</div>";
+    if (month && month.status === "draft") {
+      html += '<div class="banner">这是草案，还没有写进表格「每日炸图表」。可以照着看，不要当成已经确认的排班。</div>';
+    }
+    if (!day) {
+      html += '<div class="empty"><strong>这一天没有排班</strong><p>表格或草案里没有这一天的格子。</p></div>';
+    } else {
+      html += postsHtml(day);
+    }
+    html += '<p class="legend">平时上午 7:00 发 Tips图，下午 2:30 发 洗钱图。其他内容标成<span style="white-space:nowrap">「特别」</span>。表上的 - 是不发。</p>';
+    return html;
+  }
+
+  function postsHtml(day) {
+    var found = specials(day);
+    var html = "";
+    if (found.length) {
+      html += '<div class="specials"><p>特别 · ' + found.length + "</p><ul>";
+      found.forEach(function (item) {
+        html += "<li>" + esc(item.brand) + " · " + esc(item.time) + " · " + esc(item.value) + "</li>";
+      });
+      html += "</ul></div>";
+    } else if (allNothing(day)) {
+      html += '<p class="quiet">这一天表上全是 -，三个品牌都不发。</p>';
+    } else {
+      html += '<p class="quiet">没有特别，按平时发。</p>';
+    }
+    SLOTS.forEach(function (slot) {
+      var pic = day.pic[slot.id];
+      html += '<section class="shift"><div class="shift-head"><div class="when"><p class="label">' + slot.label + "</p><h2>" + slot.time + "</h2></div>";
+      html += '<div class="pic"><span>PIC </span><strong>' + esc(nothing(pic) ? "未排" : pic) + "</strong></div></div><div class=\"brands\">";
+      BRANDS.forEach(function (brand) {
+        var value = day.slots[brand.id][slot.id];
+        var special = isSpecial(slot.id, value);
+        var empty = nothing(value);
+        html += '<div class="brand" style="background:' + brand.tint + ";color:" + brand.ink + ";opacity:" + (empty ? "0.72" : "1") + (special ? ";box-shadow:inset 4px 0 0 #e05a12" : "") + '">';
+        html += "<div><p class=\"name\">" + brand.id + "</p><p class=\"post\">" + esc(empty ? "不发" : value) + "</p></div>";
+        if (special) html += '<span class="tag">特别</span>';
+        html += "</div>";
+      });
+      html += "</div></section>";
+    });
+    return html;
+  }
+
+  function monthHtml() {
+    var month = months.find(function (item) { return item.id === state.visible; }) || months[0];
+    var html = '<div class="month-switch">';
+    months.forEach(function (item) {
+      var on = item.id === month.id;
+      html += '<button type="button" data-month="' + item.id + '" aria-pressed="' + on + '" class="' + (item.status === "draft" && !on ? "draft-tab" : "") + '">';
+      html += "<strong>" + item.month + "月</strong><span>" + (item.status === "draft" ? "草案 · 未写入表格" : "已在表格") + "</span></button>";
+    });
+    html += "</div>";
+    if (month.status === "draft") {
+      html += '<div class="banner">十二月是草案，还没有写进表格。点开某一天时，请把它和 11 月的正式排班分开看。</div>';
+    }
+    html += '<div class="cal"><div class="grid">';
+    WD.forEach(function (label) { html += '<div class="wd">' + label + "</div>"; });
+    var lead = utcDay(month.year, month.month, 1);
+    var count = daysInMonth(month.year, month.month);
+    var byDate = {};
+    month.days.forEach(function (day) { byDate[day.date] = day; });
+    for (var i = 0; i < lead; i++) html += "<div></div>";
+    for (var d = 1; d <= count; d++) {
+      var id = padDate(month.year, month.month, d);
+      var record = byDate[id];
+      var dots = record ? specials(record).length : 0;
+      var blank = record ? allNothing(record) : false;
+      var cls = "cell";
+      if (id === state.date) cls += " selected";
+      else {
+        if (id === state.today) cls += " today";
+        if (month.status === "draft") cls += " draft";
+      }
+      html += '<button type="button" class="' + cls + '" data-date="' + id + '" data-open="day"><strong>' + d + "</strong>";
+      if (id === state.today) html += "<small>今</small>";
+      if (dots) html += '<span class="dot"></span>';
+      if (blank) html += "<small>不发</small>";
+      html += "</button>";
+    }
+    html += '</div></div><div class="key legend"><span><i></i>有特别</span><span>不发 = 当天全是 -</span><span>虚线 = 草案</span></div>';
+    return html;
+  }
+
+  function icon(label, date, disabled, glyph) {
+    return '<button type="button" class="icon" aria-label="' + label + '" data-date="' + date + '"' + (disabled ? " disabled" : "") + ">" + glyph + "</button>";
+  }
+
+  function specials(day) {
+    var found = [];
+    SLOTS.forEach(function (slot) {
+      BRANDS.forEach(function (brand) {
+        var value = day.slots[brand.id][slot.id];
+        if (isSpecial(slot.id, value)) found.push({ brand: brand.id, time: slot.time, value: value.trim() });
+      });
+    });
+    return found;
+  }
+  function allNothing(day) {
+    return BRANDS.every(function (brand) {
+      return SLOTS.every(function (slot) { return nothing(day.slots[brand.id][slot.id]); });
+    });
+  }
+  function nothing(value) {
+    var text = (value || "").trim();
+    return text === "" || text === "-" || text === "—" || text === "–";
+  }
+  function isSpecial(slot, value) {
+    if (nothing(value)) return false;
+    return slot === "am" ? value.trim() !== "Tips图" : value.trim() !== "洗钱图";
+  }
+  function findMonth(date) {
+    return months.find(function (item) { return date.indexOf(item.id) === 0; });
+  }
+  function esc(value) {
+    return String(value).replace(/[&<>"']/g, function (ch) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+    });
+  }
+  function klToday() { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuala_Lumpur", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); }
+  function klClock() { return new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Kuala_Lumpur", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()); }
+  function utcDay(y, m, d) { return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); }
+  function daysInMonth(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
+  function padDate(y, m, d) { return y + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0"); }
+  function addDays(date, delta) {
+    var p = date.split("-").map(Number);
+    var next = new Date(Date.UTC(p[0], p[1] - 1, p[2] + delta));
+    return padDate(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate());
+  }
+  function monthBounds(list) {
+    var ordered = list.slice().sort(function (a, b) { return a.id < b.id ? -1 : 1; });
+    var first = ordered[0], last = ordered[ordered.length - 1];
+    return { min: first.id + "-01", max: last.id + "-" + String(daysInMonth(last.year, last.month)).padStart(2, "0") };
+  }
+  function clamp(date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "")) return bounds.min;
+    if (date < bounds.min) return bounds.min;
+    if (date > bounds.max) return bounds.max;
+    return date;
+  }
+  function setupTelegram() {
+    function apply() {
+      var tg = window.Telegram && window.Telegram.WebApp;
+      if (!tg) return;
+      tg.ready();
+      tg.expand();
+      var theme = tg.themeParams || {};
+      var root = document.documentElement;
+      if (theme.bg_color) {
+        root.style.setProperty("--bg", theme.bg_color);
+        if (tg.setBackgroundColor) tg.setBackgroundColor(theme.bg_color);
+        if (tg.setHeaderColor) tg.setHeaderColor(theme.bg_color);
+      }
+      if (theme.text_color) root.style.setProperty("--fg", theme.text_color);
+      if (theme.secondary_bg_color) root.style.setProperty("--card", theme.secondary_bg_color);
+      if (theme.hint_color) root.style.setProperty("--muted", theme.hint_color);
+      if (theme.button_color) root.style.setProperty("--primary", theme.button_color);
+      if (theme.button_text_color) root.style.setProperty("--primary-fg", theme.button_text_color);
+    }
+    if (location.protocol === "https:" && !(window.Telegram && window.Telegram.WebApp)) {
+      var script = document.createElement("script");
+      script.src = "https://telegram.org/js/telegram-web-app.js";
+      script.onload = apply;
+      document.head.appendChild(script);
+    } else {
+      apply();
+    }
+  }
+})();
+</script>
+</body>
+</html>
