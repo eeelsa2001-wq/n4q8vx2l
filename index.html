@@ -244,7 +244,7 @@
   var params = new URLSearchParams(location.search);
   var state = {
     today: klToday(),
-    date: clamp(params.get("date") || klToday()),
+    date: clamp(klToday()),
     view: params.get("view") === "month" ? "month" : "day",
     visible: ""
   };
@@ -270,10 +270,6 @@
   }
 
   function render() {
-    var url = new URL(location.href);
-    url.searchParams.set("date", state.date);
-    url.searchParams.set("view", state.view);
-    history.replaceState(null, "", url);
     document.getElementById("tab-day").setAttribute("aria-pressed", state.view === "day" ? "true" : "false");
     document.getElementById("tab-month").setAttribute("aria-pressed", state.view === "month" ? "true" : "false");
     document.getElementById("view").innerHTML = state.view === "day" ? dayHtml() : monthHtml();
