@@ -16,7 +16,7 @@
  *
  * POST must use Content-Type: text/plain;charset=utf-8 so browsers skip CORS preflight.
  */
-var HEADERS = ["id", "created_at", "type", "site", "shift", "author", "content", "pinned", "status", "read_by", "resolved_by"];
+var HEADERS = ["id", "created_at", "type", "site", "shift", "author", "content", "pinned", "status", "read_by", "resolved_by", "link", "image_url"];
 var DEFAULT_STAFF = ["Alex", "Sam", "Jamie"];
 var DEFAULT_SITES = ["Site A", "Site B", "Site C"];
 var DEFAULT_PIN = "8888";
@@ -76,7 +76,7 @@ function addItem_(body) {
   if (content.length > 1000) return { ok: false, error: "内容太长" };
   var settings = currentSettings_();
   var site = String(body.site || "").trim();
-  if (site === "全部" || site === "全部站点") site = "ALL";
+  if (site === "全部" || site === "全部站点" || site === "全站点") site = "ALL";
   if (site && site !== "ALL" && settings.sites.indexOf(site) < 0) return { ok: false, error: "站点不正确" };
   var shift = "";
   var author = String(body.author || "").trim();
@@ -89,9 +89,19 @@ function addItem_(body) {
     author = "主管";
   }
   if (author.length > 40) return { ok: false, error: "名字不正确" };
+  var link = "";
+  var imageUrl = "";
+  if (type === "handover") {
+    link = cleanLink_(body.link);
+    if (body.link && String(body.link).trim() && !link) return { ok: false, error: "链接不正确" };
+    if (body.image_base64) {
+      imageUrl = storeImage_(body);
+      if (!imageUrl) return { ok: false, error: "图片没有保存" };
+    }
+  }
   var items = readItems_();
   if (items.length >= 500) return { ok: false, error: "条目过多，请先清理归档" };
-  items.push({
+  var created = {
     id: "h_" + new Date().getTime().toString(36) + Math.floor(Math.random() * 1e6).toString(36),
     created_at: new Date().toISOString(),
     type: type,
@@ -102,10 +112,18 @@ function addItem_(body) {
     pinned: type === "reminder" ? true : type === "notice" ? asBool_(body.pinned) : false,
     status: "open",
     read_by: settings.staff.indexOf(author) >= 0 ? [author] : [],
-    resolved_by: ""
-  });
+    resolved_by: "",
+    link: link || "",
+    image_url: imageUrl || ""
+  };
+  items.push(created);
   writeItems_(items);
-  return snapshot_();
+  var snap = snapshot_();
+  snap.item = null;
+  for (var i = 0; i < snap.items.length; i++) {
+    if (snap.items[i].id === created.id) snap.item = snap.items[i];
+  }
+  return snap;
 }
 
 function toggleRead_(body) {
@@ -253,7 +271,9 @@ function readItems_() {
       pinned: idx.pinned >= 0 && asBool_(row[idx.pinned]),
       status: cell_(row, idx.status) === "resolved" ? "resolved" : "open",
       read_by: cell_(row, idx.read_by).split(/[,，]/).map(function (name) { return name.trim(); }).filter(Boolean),
-      resolved_by: cell_(row, idx.resolved_by)
+      resolved_by: cell_(row, idx.resolved_by),
+      link: cell_(row, idx.link),
+      image_url: cell_(row, idx.image_url)
     });
   }
   return items;
@@ -274,7 +294,9 @@ function writeItems_(items) {
       item.pinned ? "true" : "false",
       item.status === "resolved" ? "resolved" : "open",
       (item.read_by || []).join(","),
-      safeText_(item.resolved_by || "")
+      safeText_(item.resolved_by || ""),
+      safeText_(item.link || ""),
+      safeText_(item.image_url || "")
     ];
   });
   sheet.getRange(1, 1, 1, width).setValues([HEADERS]).setFontWeight("bold");
@@ -334,6 +356,34 @@ function splitList_(value, fallback) {
 
 function asBool_(value) {
   return value === true || String(value).toLowerCase() === "true" || value === 1 || value === "1";
+}
+
+function cleanLink_(value) {
+  var text = String(value || "").trim();
+  if (!text) return "";
+  if (/^t\.me\//i.test(text)) text = "https://" + text;
+  if (!/^https?:\/\//i.test(text)) return "";
+  if (text.length > 500) return "";
+  return text;
+}
+
+function storeImage_(body) {
+  var base64 = String(body.image_base64 || "").replace(/\s/g, "");
+  var marker = base64.indexOf("base64,");
+  if (marker >= 0) base64 = base64.slice(marker + 7);
+  if (!base64 || base64.length > 600000) return "";
+  var mime = String(body.image_mime || "image/jpeg");
+  if (mime !== "image/jpeg" && mime !== "image/png" && mime !== "image/webp") mime = "image/jpeg";
+  var name = String(body.image_name || "handover.jpg").replace(/[^\w.\-]+/g, "_").slice(0, 80) || "handover.jpg";
+  try {
+    var bytes = Utilities.base64Decode(base64);
+    var blob = Utilities.newBlob(bytes, mime, name);
+    var file = DriveApp.createFile(blob);
+    try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (err) {}
+    return "https://lh3.googleusercontent.com/d/" + file.getId();
+  } catch (err) {
+    return "";
+  }
 }
 
 function safeText_(value) {
