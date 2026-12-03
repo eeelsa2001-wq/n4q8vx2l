@@ -58,8 +58,7 @@
     gap: 8px;
     margin: 0 -16px 12px;
     padding: 6px 16px 12px;
-    background: color-mix(in srgb, var(--bg) 88%, transparent);
-    backdrop-filter: blur(16px);
+    background: var(--bg);
   }
   .title-row, .me, .title-actions { display: flex; align-items: center; }
   .title-row { justify-content: space-between; align-items: flex-start; gap: 12px; }
@@ -67,7 +66,7 @@
   .kicker { margin: 0; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; }
   h1 { margin: 0; font-size: 22px; letter-spacing: -0.03em; line-height: 1.2; }
   .clock { margin: 2px 0 0; color: var(--muted); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
-  .title-actions { gap: 8px; }
+  .title-actions { flex: none; gap: 8px; }
   .icon, .lock, .me button, .scroller button, .segment button, .act, .readpill, .mine, .primary, .dock-row button, .demo button, .pad button {
     min-height: 44px;
   }
@@ -90,6 +89,7 @@
     white-space: nowrap;
   }
   .lock[data-admin="1"] { background: var(--ink); color: white; border-color: var(--ink); }
+  #controls { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
   .me { gap: 8px; }
   .me span { color: var(--muted); font-size: 13px; font-weight: 800; flex: none; }
   .me button, .scroller button {
@@ -141,10 +141,10 @@
     padding: 14px;
     margin: 0 0 12px;
     box-shadow: var(--shadow);
-    scroll-margin-top: 280px;
+    scroll-margin-top: 156px;
     scroll-margin-bottom: 220px;
   }
-  .act, .mine, .readpill { scroll-margin-bottom: 220px; scroll-margin-top: 280px; }
+  .act, .mine, .readpill { scroll-margin-bottom: 200px; scroll-margin-top: 156px; }
   .card.reminder { background: linear-gradient(180deg, var(--red-soft) 0%, #fff 46%); border-color: #ffd0d8; border-left: 4px solid var(--red); }
   .card.notice { background: linear-gradient(180deg, var(--blue-soft) 0%, #fff 42%); border-color: #d5e4ff; border-left: 4px solid var(--blue); }
   .card.handover { border-left: 4px solid #d0d5dd; }
@@ -249,7 +249,8 @@
   }
   textarea { min-height: 140px; resize: vertical; line-height: 1.5; }
   .sheet-foot { position: sticky; bottom: 0; background: white; padding-top: 8px; }
-  .pin-box { position: relative; margin: 8px 0 16px; }
+  .pin-box { position: relative; margin: 8px 0 8px; }
+  .pin-error { min-height: 22px; margin: 0 0 8px; text-align: center; color: var(--red); font-size: 14px; font-weight: 800; }
   .dots { display: flex; gap: 14px; justify-content: center; min-height: 44px; align-items: center; }
   .dots i { width: 14px; height: 14px; border-radius: 99px; border: 2px solid #c5ccd6; display: block; }
   .dots i.on { background: var(--ink); border-color: var(--ink); }
@@ -266,11 +267,11 @@
   #toast {
     position: fixed;
     left: 50%;
-    bottom: calc(84px + env(safe-area-inset-bottom));
-    transform: translate(-50%, 12px);
+    top: calc(8px + env(safe-area-inset-top));
+    transform: translate(-50%, -140%);
     opacity: 0;
-    z-index: 60;
-    max-width: calc(100% - 32px);
+    z-index: 70;
+    max-width: min(360px, calc(100% - 32px));
     background: var(--ink);
     color: white;
     padding: 12px 16px;
@@ -281,7 +282,6 @@
     transition: transform 0.2s ease, opacity 0.2s ease;
     pointer-events: none;
   }
-  body.is-admin #toast { bottom: calc(146px + env(safe-area-inset-bottom)); }
   #toast.show { transform: translate(-50%, 0); opacity: 1; }
   #ptr {
     position: fixed;
@@ -318,6 +318,7 @@
 <body>
 <div class="wrap">
   <header id="header"></header>
+  <div id="controls"></div>
   <div id="banner"></div>
   <main id="feed" aria-live="polite"></main>
 </div>
@@ -720,6 +721,7 @@ function render() {
   document.body.dataset.demo = state.demo ? "1" : "0";
   document.body.dataset.admin = state.admin ? "1" : "0";
   document.getElementById("header").innerHTML = headerHtml();
+  document.getElementById("controls").innerHTML = controlsHtml();
   document.getElementById("banner").innerHTML = state.demo ? bannerHtml() : "";
   document.getElementById("feed").innerHTML = feedHtml();
   document.getElementById("feed").setAttribute("aria-busy", state.loading ? "true" : "false");
@@ -733,13 +735,13 @@ function headerHtml() {
   if (!state.me) banner = '<div class="unread idle" data-testid="unread-banner"><p class="unread-line">选择你的名字，查看未读交接</p></div>';
   else if (!unread.length) banner = '<div class="unread ok" data-testid="unread-banner"><p class="unread-line"><strong data-testid="unread-count">0</strong> 全部已读，可以开工</p></div>';
   else banner = '<div class="unread hot" data-testid="unread-banner"><p class="unread-line">你有 <strong data-testid="unread-count">' + unread.length + '</strong> 条未读交接/提醒</p>' + (hidden ? '<p class="unread-more">还有 ' + hidden + ' 条在其他站点</p>' : "") + "</div>";
+  return '<div class="title-row"><div class="title-copy"><p class="kicker">' + esc(store.settings.sites.join(" · ")) + '</p><h1>开工必看交接板</h1><p class="clock">吉隆坡 <time id="clock"></time></p></div><div class="title-actions"><button type="button" class="icon' + (state.refreshing ? " spin" : "") + '" data-action="refresh" data-testid="refresh" aria-label="刷新">↻</button><button type="button" class="lock" data-action="admin" data-testid="admin-lock" data-admin="' + (state.admin ? "1" : "0") + '">' + (state.admin ? "🔓 主管" : "🔐 主管") + "</button></div></div>" + banner;
+}
+function controlsHtml() {
   const people = meOptions().map((name) => '<button type="button" data-action="pick-me" data-staff="' + esc(name) + '" data-testid="me-' + esc(name) + '" aria-pressed="' + (state.me === name ? "true" : "false") + '">' + esc(name) + "</button>").join("");
   const sites = ['<button type="button" data-action="pick-site" data-site="全部" data-testid="site-filter-all" aria-pressed="' + (state.site === "全部" ? "true" : "false") + '">全部</button>']
     .concat(store.settings.sites.map((site) => '<button type="button" data-action="pick-site" data-site="' + esc(site) + '" data-testid="site-filter-' + esc(site) + '" aria-pressed="' + (state.site === site ? "true" : "false") + '">' + esc(site) + "</button>")).join("");
-  return '<div class="title-row"><div class="title-copy"><p class="kicker">' + esc(store.settings.sites.join(" · ")) + '</p><h1>开工必看交接板</h1><p class="clock">吉隆坡 <time id="clock"></time></p></div><div class="title-actions"><button type="button" class="icon' + (state.refreshing ? " spin" : "") + '" data-action="refresh" data-testid="refresh" aria-label="刷新">↻</button><button type="button" class="lock" data-action="admin" data-testid="admin-lock" data-admin="' + (state.admin ? "1" : "0") + '">' + (state.admin ? "🔓 主管中" : "🔐 主管") + "</button></div></div>"
-    + '<div class="me"><span>我是</span>' + people + "</div>" + banner
-    + '<div class="scroller">' + sites + "</div>"
-    + '<div class="segment" role="group" aria-label="查看范围"><button type="button" data-action="pick-view" data-view="open" data-testid="view-open" aria-pressed="' + (state.view === "open" ? "true" : "false") + '">进行中</button><button type="button" data-action="pick-view" data-view="archived" data-testid="view-archived" aria-pressed="' + (state.view === "archived" ? "true" : "false") + '">已归档</button></div>';
+  return '<div class="me"><span>我是</span>' + people + '</div><div class="scroller">' + sites + '</div><div class="segment" role="group" aria-label="查看范围"><button type="button" data-action="pick-view" data-view="open" data-testid="view-open" aria-pressed="' + (state.view === "open" ? "true" : "false") + '">进行中</button><button type="button" data-action="pick-view" data-view="archived" data-testid="view-archived" aria-pressed="' + (state.view === "archived" ? "true" : "false") + '">已归档</button></div>';
 }
 function bannerHtml() {
   return '<div class="demo" data-testid="demo-banner"><p data-testid="demo-text">演示模式 · 绑定表格后即可全员实时同步</p><button type="button" data-action="bind" data-testid="bind-api">绑定</button></div>';
@@ -858,7 +860,7 @@ function openComposer(type) {
 function openPin() {
   pinBuffer = "";
   const hint = state.demo ? '<p class="hint">演示模式 PIN：8888</p>' : '<p class="hint">向表格核对 4 位 PIN</p>';
-  showModal('<div class="sheet" data-testid="pin-modal"><div class="handle"></div><div class="sheet-head"><div><h2 id="modal-title">🔐 主管</h2>' + hint + '</div><button type="button" class="x" data-action="close" aria-label="关闭">×</button></div><div id="pin-box" class="pin-box"><div id="pin-dots" class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div><input id="pin-entry" class="pin-capture" inputmode="numeric" autocomplete="off" maxlength="4" aria-label="4 位主管 PIN"></div><div class="pad">' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => '<button type="button" data-action="pin-key" data-key="' + n + '" data-testid="pin-key-' + n + '">' + n + "</button>").join("") + '<span></span><button type="button" data-action="pin-key" data-key="0" data-testid="pin-key-0">0</button><button type="button" class="back" data-action="pin-key" data-key="back" data-testid="pin-key-back" aria-label="删除">删除</button></div></div>', "pin");
+  showModal('<div class="sheet" data-testid="pin-modal"><div class="handle"></div><div class="sheet-head"><div><h2 id="modal-title">🔐 主管</h2>' + hint + '</div><button type="button" class="x" data-action="close" aria-label="关闭">×</button></div><div id="pin-box" class="pin-box"><div id="pin-dots" class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div><input id="pin-entry" class="pin-capture" inputmode="numeric" autocomplete="off" maxlength="4" aria-label="4 位主管 PIN"></div><p id="pin-error" class="pin-error" role="status"></p><div class="pad">' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => '<button type="button" data-action="pin-key" data-key="' + n + '" data-testid="pin-key-' + n + '">' + n + "</button>").join("") + '<span></span><button type="button" data-action="pin-key" data-key="0" data-testid="pin-key-0">0</button><button type="button" class="back" data-action="pin-key" data-key="back" data-testid="pin-key-back" aria-label="删除">删除</button></div></div>', "pin");
 }
 function openSettings() {
   const url = store.settings.spreadsheetUrl ? '<p class="hint"><a data-external href="' + esc(store.settings.spreadsheetUrl) + '" target="_blank" rel="noopener noreferrer">打开表格</a></p>' : "";
@@ -930,7 +932,10 @@ async function submitPin(pin) {
     setPinBuffer("");
     const box = document.getElementById("pin-box");
     if (box) { box.classList.remove("shake"); void box.offsetWidth; box.classList.add("shake"); }
-    toast(pinFails >= 5 ? "试错过多，请 15 秒后再试" : (err.message || "PIN 不正确"));
+    const pinMessage = pinFails >= 5 ? "试错过多，请 15 秒后再试" : (err.message || "PIN 不正确");
+    const pinError = document.getElementById("pin-error");
+    if (pinError) pinError.textContent = pinMessage;
+    else toast(pinMessage);
     if (pinFails >= 5) { pinLockUntil = Date.now() + 15000; pinFails = 0; }
     haptic("err");
   } finally {
@@ -961,9 +966,10 @@ function publish() {
     toast(type === "handover" ? "交接已写上" : type === "reminder" ? "提醒已置顶" : "通知已发布");
     haptic("ok");
     render();
-    if (created && window.CSS && CSS.escape) {
-      const node = document.querySelector('[data-id="' + CSS.escape(created.id) + '"]');
-      if (node && node.scrollIntoView) node.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (created) {
+      const selector = '[data-testid="item"][data-id="' + (window.CSS && CSS.escape ? CSS.escape(created.id) : created.id) + '"]';
+      const node = document.querySelector(selector);
+      if (node && node.scrollIntoView) node.scrollIntoView({ block: "start", behavior: "smooth" });
     }
   });
 }
