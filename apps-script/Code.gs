@@ -17,8 +17,8 @@
  * POST must use Content-Type: text/plain;charset=utf-8 so browsers skip CORS preflight.
  */
 var HEADERS = ["id", "created_at", "type", "site", "shift", "author", "content", "pinned", "status", "read_by", "resolved_by"];
-var DEFAULT_STAFF = ["ROY", "SPEI", "XINYAN"];
-var DEFAULT_SITES = ["VIP33", "Joker101", "96HKD"];
+var DEFAULT_STAFF = ["Alex", "Sam", "Jamie"];
+var DEFAULT_SITES = ["Site A", "Site B", "Site C"];
 var DEFAULT_PIN = "8888";
 
 function doGet() {

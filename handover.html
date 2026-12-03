@@ -7,7 +7,7 @@
 <meta name="color-scheme" content="light">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="description" content="CS 开工必看交接板：VIP33、Joker101、96HKD 的主管提醒、大群通知和上一班交接。">
+<meta name="description" content="CS 开工必看交接板：主管提醒、大群通知和上一班交接。">
 <title>CS 开工必看交接板</title>
 <!-- Backend: apps-script/Code.gs. Set DEFAULT_API_URL in the page script below. -->
 <style>
@@ -157,9 +157,6 @@
   .badge.done { background: var(--green-soft); color: var(--green); }
   .meta { margin-top: 8px; color: var(--muted); font-size: 12px; font-weight: 700; }
   .chip { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 999px; background: #f2f4f7; color: #344054; }
-  .chip.site-vip { background: #f6e7a2; color: #3f3508; }
-  .chip.site-joker { background: #e4d4f7; color: #3b2758; }
-  .chip.site-hkd { background: #d3ebf8; color: #16384a; }
   .meta time { margin-left: auto; font-weight: 650; font-variant-numeric: tabular-nums; }
   .content { margin: 10px 0 0; font-size: 16px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
   .reads { margin-top: 12px; }
@@ -330,14 +327,14 @@
 <script>
 const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbw1ZSX91bY7UHtfC7sdQ7yqcUkexUQcrYqqaR1Vpp13tMwQP3vPGtztCxHNBgnIVKwg/exec";
 const DEMO_PIN = "8888";
-const DEMO_STAFF = ["ROY", "SPEI", "XINYAN"];
-const DEMO_SITES = ["VIP33", "Joker101", "96HKD"];
+const DEMO_STAFF = ["Alex", "Sam", "Jamie"];
+const DEMO_SITES = ["Site A", "Site B", "Site C"];
 const TYPES = ["reminder", "notice", "handover"];
 const LS_API = "cs-handover-api-url";
 const LS_API_SET = "cs-handover-api-set";
 const LS_ME = "cs-handover-me";
 const LS_DRAFT = "cs-handover-draft";
-const DEMO_KEY = "cs-handover-demo-v1";
+const DEMO_KEY = "cs-handover-demo-v2";
 const SS_ADMIN = "cs-handover-admin";
 const SS_PIN = "cs-handover-pin";
 const SECTION = {
@@ -345,8 +342,6 @@ const SECTION = {
   notice: { title: "大群重要通知", emoji: "📢" },
   handover: { title: "上一班交接事项", emoji: "📝" }
 };
-const SITE_CLASS = { VIP33: "site-vip", Joker101: "site-joker", "96HKD": "site-hkd" };
-
 const state = {
   apiUrl: "",
   demo: true,
@@ -483,10 +478,10 @@ function seedDemo() {
   return {
     settings: { staff: DEMO_STAFF.slice(), sites: DEMO_SITES.slice(), spreadsheetUrl: "" },
     items: [
-      { id: "seed-reminder", created_at: ago(2), type: "reminder", site: "", shift: "", author: "主管", content: "晚班开工先核对未完成提款。VIP33 有一笔待确认，处理前先在群里 @ 主管。", pinned: true, status: "open", read_by: ["SPEI"], resolved_by: "" },
+      { id: "seed-reminder", created_at: ago(2), type: "reminder", site: "", shift: "", author: "主管", content: "晚班开工先核对未完成事项。有一笔待确认，处理前先在群里 @ 主管。", pinned: true, status: "open", read_by: ["Sam"], resolved_by: "" },
       { id: "seed-notice", created_at: ago(5), type: "notice", site: "", shift: "", author: "主管", content: "大群今晚起统一用新话术回复「到账查询」，不要私自发截图。", pinned: true, status: "open", read_by: [], resolved_by: "" },
-      { id: "seed-handover", created_at: ago(8), type: "handover", site: "VIP33", shift: "晚班", author: "ROY", content: "会员充值截图已转财务，晚班只需跟进到账回执。", pinned: false, status: "open", read_by: ["ROY"], resolved_by: "" },
-      { id: "seed-archived", created_at: ago(30), type: "handover", site: "Joker101", shift: "早班", author: "XINYAN", content: "昨日活动图已发完，没有遗留客诉。", pinned: false, status: "resolved", read_by: ["XINYAN", "SPEI"], resolved_by: "XINYAN" }
+      { id: "seed-handover", created_at: ago(8), type: "handover", site: "Site A", shift: "晚班", author: "Alex", content: "会员充值截图已转财务，晚班只需跟进到账回执。", pinned: false, status: "open", read_by: ["Alex"], resolved_by: "" },
+      { id: "seed-archived", created_at: ago(30), type: "handover", site: "Site B", shift: "早班", author: "Jamie", content: "昨日活动图已发完，没有遗留客诉。", pinned: false, status: "resolved", read_by: ["Jamie", "Sam"], resolved_by: "Jamie" }
     ]
   };
 }
@@ -772,8 +767,7 @@ function sectionHtml(type, list, unreadIds) {
 }
 function cardHtml(item) {
   const badge = item.type === "reminder" ? "主管提醒" : item.type === "notice" ? "重要通知" : "交接";
-  const siteClass = SITE_CLASS[item.site] || "";
-  const site = isAllSite(item.site) ? '<span class="chip">全部站点</span>' : '<span class="chip ' + siteClass + '">' + esc(item.site) + "</span>";
+  const site = isAllSite(item.site) ? '<span class="chip">全部站点</span>' : '<span class="chip">' + esc(item.site) + "</span>";
   const shift = item.shift ? '<span class="chip">' + esc(item.shift) + "</span>" : "";
   const done = item.status === "resolved" ? '<span class="badge done">已处理' + (item.resolved_by ? " · " + esc(item.resolved_by) : "") + "</span>" : "";
   return '<article class="card ' + item.type + (item.pinned ? " is-pinned" : "") + (state.flashId === item.id ? " flash" : "") + '" data-testid="item" data-type="' + esc(item.type) + '" data-id="' + esc(item.id) + '" data-site="' + esc(item.site) + '" data-status="' + item.status + '" data-pinned="' + (item.pinned ? "1" : "0") + '">'
