@@ -16,14 +16,24 @@
  * A bound CS account can only act as that person.
  *
  * POST must use Content-Type: text/plain;charset=utf-8 so browsers skip CORS preflight.
+ *
+ * Reads: ScriptCache serves the last snapshot. getSettingsMap_ is memoized for the
+ * request, then ScriptCache, then the sheet. Edits write one row with a single setValues.
  */
 var HEADERS = ["id", "created_at", "type", "site", "shift", "author", "content", "pinned", "status", "read_by", "resolved_by", "link", "image_url", "assignee"];
 var DEFAULT_STAFF = ["Alex", "Sam", "Jamie"];
 var DEFAULT_SITES = ["Site A", "Site B", "Site C"];
 var DEFAULT_PIN = "8888";
+var SNAPSHOT_CACHE_KEY = "handover_snapshot_v1";
+var SETTINGS_CACHE_KEY = "handover_settings_v1";
+var CACHE_SECONDS = 180;
+var settingsMapMemo_ = null;
+var itemRows_ = {};
 
 function doGet() {
   try {
+    var cached = cacheGet_(SNAPSHOT_CACHE_KEY);
+    if (cached && cached.ok && cached.settings && cached.items) return respond_(cached);
     return respond_(snapshot_());
   } catch (err) {
     return respond_({ ok: false, error: "读取失败" });
@@ -118,14 +128,8 @@ function addItem_(body) {
     link: link || "",
     image_url: imageUrl || ""
   };
-  items.push(created);
-  writeItems_(items);
-  var snap = snapshot_();
-  snap.item = null;
-  for (var i = 0; i < snap.items.length; i++) {
-    if (snap.items[i].id === created.id) snap.item = snap.items[i];
-  }
-  return snap;
+  appendItem_(created);
+  return { ok: true, item: created };
 }
 
 function editItem_(body) {
@@ -165,8 +169,7 @@ function editItem_(body) {
   item.link = link || "";
   item.image_url = imageUrl || "";
   item.pinned = asBool_(body.pinned);
-  writeItems_(items);
-  return { ok: true, item: item };
+  return saveItem_(items, item);
 }
 
 function toggleRead_(body) {
@@ -181,8 +184,7 @@ function toggleRead_(body) {
   for (var i = 0; i < item.read_by.length; i++) if (sameAuthor_(item.read_by[i], staff)) at = i;
   if (at >= 0) item.read_by.splice(at, 1);
   else item.read_by.push(staff);
-  writeItems_(items);
-  return snapshot_();
+  return saveItem_(items, item);
 }
 
 function toggleResolve_(body) {
@@ -207,8 +209,7 @@ function toggleResolve_(body) {
     item.resolved_by = staff || "主管";
     if (staff && !/[,，]/.test(staff) && item.read_by.indexOf(staff) < 0) item.read_by.push(staff);
   }
-  writeItems_(items);
-  return snapshot_();
+  return saveItem_(items, item);
 }
 
 function togglePin_(body) {
@@ -217,8 +218,7 @@ function togglePin_(body) {
   var item = find_(items, body.id);
   if (!item) return { ok: false, error: "找不到这条" };
   item.pinned = !item.pinned;
-  writeItems_(items);
-  return snapshot_();
+  return saveItem_(items, item);
 }
 
 function deleteItem_(body) {
@@ -226,8 +226,8 @@ function deleteItem_(body) {
   var items = readItems_();
   var item = find_(items, body.id);
   if (!item) return { ok: false, error: "找不到这条" };
-  writeItems_(items.filter(function (row) { return row.id !== item.id; }));
-  return snapshot_();
+  if (!deleteItemRow_(item.id)) writeItems_(items.filter(function (row) { return row.id !== item.id; }));
+  return { ok: true };
 }
 
 function pinOk_(pin) {
@@ -319,14 +319,14 @@ function unbindTg_(body) {
 
 function saveBindings_(bindings) {
   var sheet = settingsSheet_();
-  var map = readSettingsMap_();
+  var map = getSettingsMap_();
   map.tg_bindings = JSON.stringify(bindings || {});
   writeSettingsMap_(sheet, map);
 }
 
 function snapshot_() {
   var settings = currentSettings_();
-  return {
+  var snap = {
     ok: true,
     settings: {
       staff: settings.staff,
@@ -336,10 +336,12 @@ function snapshot_() {
     },
     items: readItems_()
   };
+  cachePut_(SNAPSHOT_CACHE_KEY, snap);
+  return snap;
 }
 
 function currentSettings_() {
-  var map = readSettingsMap_();
+  var map = getSettingsMap_();
   return {
     pin: String(map.pin || DEFAULT_PIN).trim() || DEFAULT_PIN,
     staff: splitList_(map.staff, DEFAULT_STAFF),
@@ -348,8 +350,19 @@ function currentSettings_() {
   };
 }
 
-function readSettingsMap_() {
-  var sheet = settingsSheet_();
+function getSettingsMap_() {
+  if (settingsMapMemo_) return settingsMapMemo_;
+  var cached = cacheGet_(SETTINGS_CACHE_KEY);
+  if (cached && cached.pin != null && cached.staff != null && cached.sites != null) {
+    settingsMapMemo_ = cached;
+    return settingsMapMemo_;
+  }
+  settingsMapMemo_ = loadSettingsFromSheet_(settingsSheet_());
+  cachePut_(SETTINGS_CACHE_KEY, settingsMapMemo_);
+  return settingsMapMemo_;
+}
+
+function loadSettingsFromSheet_(sheet) {
   var values = sheet.getDataRange().getValues();
   var map = {};
   for (var i = 1; i < values.length; i++) {
@@ -374,6 +387,9 @@ function writeSettingsMap_(sheet, map) {
   keys.forEach(function (key) { rows.push([key, map[key] == null ? "" : String(map[key])]); });
   sheet.getRange(1, 1, rows.length, 2).setValues(rows);
   if (sheet.getLastRow() > rows.length) sheet.deleteRows(rows.length + 1, sheet.getLastRow() - rows.length);
+  settingsMapMemo_ = map;
+  cachePut_(SETTINGS_CACHE_KEY, map);
+  clearSnapshotCache_();
 }
 
 function settingsSheet_() {
@@ -389,6 +405,7 @@ function settingsSheet_() {
 }
 
 function readItems_() {
+  itemRows_ = {};
   var sheet = itemsSheet_();
   var values = sheet.getDataRange().getValues();
   if (!values || values.length < 2) return [];
@@ -401,6 +418,7 @@ function readItems_() {
     var row = values[r];
     var id = String(row[idx.id] || "").trim();
     if (!id) continue;
+    itemRows_[id] = r + 1;
     var created = idx.created_at < 0 ? "" : row[idx.created_at];
     items.push({
       id: id,
@@ -422,27 +440,79 @@ function readItems_() {
   return items;
 }
 
+function itemToRow_(item) {
+  return [
+    String(item.id || ""),
+    String(item.created_at || ""),
+    String(item.type || ""),
+    safeText_(item.site),
+    safeText_(item.shift),
+    safeText_(item.author),
+    safeText_(item.content),
+    item.pinned ? "true" : "false",
+    item.status === "resolved" ? "resolved" : "open",
+    (item.read_by || []).join(","),
+    safeText_(item.resolved_by || ""),
+    safeText_(item.link || ""),
+    safeText_(item.image_url || ""),
+    safeText_(item.assignee || "")
+  ];
+}
+
+function saveItem_(items, item) {
+  if (!updateItemRow_(item)) writeItems_(items);
+  return { ok: true, item: item };
+}
+
+function updateItemRow_(item) {
+  var sheet = itemsSheet_();
+  var row = itemRows_[String(item.id || "")];
+  if (!row) row = findItemRow_(sheet, item.id);
+  if (!row || row < 2) return false;
+  sheet.getRange(row, 1, 1, HEADERS.length).setValues([itemToRow_(item)]);
+  clearSnapshotCache_();
+  return true;
+}
+
+function appendItem_(item) {
+  var sheet = itemsSheet_();
+  var row = Math.max(sheet.getLastRow(), 1) + 1;
+  var range = sheet.getRange(row, 1, 1, HEADERS.length);
+  range.setNumberFormat("@");
+  range.setValues([itemToRow_(item)]);
+  clearSnapshotCache_();
+}
+
+function deleteItemRow_(id) {
+  var sheet = itemsSheet_();
+  var row = itemRows_[String(id || "")];
+  if (!row) row = findItemRow_(sheet, id);
+  if (!row || row < 2) return false;
+  sheet.deleteRow(row);
+  itemRows_ = {};
+  clearSnapshotCache_();
+  return true;
+}
+
+function findItemRow_(sheet, id) {
+  var key = String(id || "");
+  if (!key) return 0;
+  var values = sheet.getDataRange().getValues();
+  if (!values || !values.length) return 0;
+  var header = values[0].map(function (cell) { return String(cell || "").trim(); });
+  var col = header.indexOf("id");
+  if (col < 0) col = 0;
+  for (var r = 1; r < values.length; r++) {
+    if (String(values[r][col] || "").trim() === key) return r + 1;
+  }
+  return 0;
+}
+
 function writeItems_(items) {
+  itemRows_ = {};
   var sheet = itemsSheet_();
   var width = HEADERS.length;
-  var rows = items.map(function (item) {
-    return [
-      String(item.id || ""),
-      String(item.created_at || ""),
-      String(item.type || ""),
-      safeText_(item.site),
-      safeText_(item.shift),
-      safeText_(item.author),
-      safeText_(item.content),
-      item.pinned ? "true" : "false",
-      item.status === "resolved" ? "resolved" : "open",
-      (item.read_by || []).join(","),
-      safeText_(item.resolved_by || ""),
-      safeText_(item.link || ""),
-      safeText_(item.image_url || ""),
-      safeText_(item.assignee || "")
-    ];
-  });
+  var rows = items.map(itemToRow_);
   sheet.getRange(1, 1, 1, width).setValues([HEADERS]).setFontWeight("bold");
   if (rows.length) {
     var range = sheet.getRange(2, 1, rows.length, width);
@@ -452,6 +522,29 @@ function writeItems_(items) {
   var last = sheet.getLastRow();
   var keep = rows.length + 1;
   if (last > keep) sheet.deleteRows(keep + 1, last - keep);
+  clearSnapshotCache_();
+}
+
+function cacheGet_(key) {
+  try {
+    var raw = CacheService.getScriptCache().get(key);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch (err) {
+    return null;
+  }
+}
+
+function cachePut_(key, value) {
+  try {
+    var raw = JSON.stringify(value);
+    if (!raw || raw.length > 90000) return;
+    CacheService.getScriptCache().put(key, raw, CACHE_SECONDS);
+  } catch (err) {}
+}
+
+function clearSnapshotCache_() {
+  try { CacheService.getScriptCache().remove(SNAPSHOT_CACHE_KEY); } catch (err) {}
 }
 
 function itemsSheet_() {

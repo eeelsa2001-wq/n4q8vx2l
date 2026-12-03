@@ -2,6 +2,9 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<link rel="preconnect" href="https://script.google.com" crossorigin>
+<link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
+<meta name="handover-api" content="https://script.google.com/macros/s/AKfycbw1ZSX91bY7UHtfC7sdQ7yqcUkexUQcrYqqaR1Vpp13tMwQP3vPGtztCxHNBgnIVKwg/exec">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#F2F4F7">
 <meta name="color-scheme" content="light">
@@ -732,9 +735,66 @@
   <button type="button" class="x" data-action="close-lightbox" aria-label="关闭">×</button>
   <img id="lightbox-img" alt="">
 </div>
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
-const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbw1ZSX91bY7UHtfC7sdQ7yqcUkexUQcrYqqaR1Vpp13tMwQP3vPGtztCxHNBgnIVKwg/exec";
+(function () {
+  var params = new URLSearchParams(location.search);
+  var chosen = "";
+  if (params.has("api")) chosen = params.get("api") || "";
+  else {
+    try {
+      if (localStorage.getItem("cs-handover-api-set") === "1") chosen = localStorage.getItem("cs-handover-api-url") || "";
+      else chosen = (document.querySelector('meta[name="handover-api"]') || {}).content || "";
+    } catch (err) { chosen = ""; }
+  }
+  var api = "";
+  try {
+    var parsed = new URL(chosen);
+    if (parsed.protocol === "https:") { parsed.hash = ""; api = parsed.toString(); }
+  } catch (err) { api = ""; }
+  if (!api) return;
+  var raw = "";
+  try { raw = localStorage.getItem("cs-handover-cache:" + api) || ""; } catch (err) { return; }
+  if (!raw) return;
+  var data;
+  try { data = JSON.parse(raw); } catch (err) { return; }
+  if (!data || !data.settings || !data.items || !data.items.length) return;
+  var tgId = "";
+  try {
+    var initData = new URLSearchParams(String(location.hash || "").replace(/^#/, "")).get("tgWebAppData") || "";
+    var user = initData ? JSON.parse(new URLSearchParams(initData).get("user") || "null") : null;
+    tgId = String(user && user.id || "");
+  } catch (err) { tgId = ""; }
+  var bound = tgId && data.settings.tg_bindings ? String(data.settings.tg_bindings[tgId] || "") : "";
+  var header = document.getElementById("header");
+  var feed = document.getElementById("feed");
+  if (!header || !feed) return;
+  function esc(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+    });
+  }
+  var who = "";
+  if (bound === "1.2") who = '<button type="button" class="sup-badge" data-testid="supervisor-badge">1.2</button>';
+  else if (bound) who = '<div class="who"><span class="who-btn static" data-testid="identity"><span class="who-name">' + esc(bound) + "</span></span></div>";
+  header.innerHTML = '<div class="top"><h1>CS 交接板</h1><div class="tools">' + who + "</div></div>";
+  var html = "";
+  for (var i = 0; i < data.items.length; i++) {
+    var item = data.items[i];
+    if (!item || !item.id || item.status === "resolved") continue;
+    html += '<article class="card ' + esc(item.type) + '" data-testid="item" data-type="' + esc(item.type) + '" data-id="' + esc(item.id) + '" data-pinned="' + (item.pinned ? "1" : "0") + '" data-status="' + (item.status === "resolved" ? "resolved" : "open") + '"><p class="content">' + esc(item.content) + "</p></article>";
+  }
+  if (!html) return;
+  feed.innerHTML = html;
+  document.body.dataset.hydrated = "1";
+  document.body.dataset.loading = "0";
+  document.body.dataset.demo = "0";
+  if (bound === "1.2") document.body.dataset.admin = "1";
+  window.__paintSinceNav = performance.now();
+})();
+</script>
+<script src="https://telegram.org/js/telegram-web-app.js" defer onload="window.__onTelegram&&window.__onTelegram()"></script>
+<script>
+const DEFAULT_API_URL = (document.querySelector('meta[name="handover-api"]') || {}).content || "";
 const DEMO_PIN = "8888";
 const DEMO_STAFF = ["Alex", "Sam", "Jamie"];
 const DEMO_SITES = ["Site A", "Site B", "Site C"];
@@ -779,6 +839,10 @@ let pinLockUntil = 0;
 let toastTimer = 0;
 let pending = [];
 let uploads = [];
+let inflightAdds = [];
+let inflightEdits = {};
+let inflightDeletes = {};
+let editSerial = 0;
 let draftImage = null;
 let keptImageUrl = "";
 let editingId = "";
@@ -1071,14 +1135,39 @@ function normalizeSettings(raw) {
     tg_bindings: normalizeBindings(settings.tg_bindings)
   };
 }
+function userIdFromInitData(raw) {
+  try {
+    const text = String(raw || "");
+    if (!text) return "";
+    const params = new URLSearchParams(text);
+    const user = params.get("user");
+    if (!user) return "";
+    const parsed = JSON.parse(user);
+    return String(parsed && parsed.id || "").trim();
+  } catch (err) {
+    return "";
+  }
+}
+function initDataFromLocation() {
+  try {
+    const hash = new URLSearchParams(String(location.hash || "").replace(/^#/, ""));
+    const fromHash = hash.get("tgWebAppData");
+    if (fromHash) return fromHash;
+    return new URLSearchParams(location.search).get("tgWebAppData") || "";
+  } catch (err) {
+    return "";
+  }
+}
 function telegramId() {
   try {
     const tg = window.Telegram && window.Telegram.WebApp;
     const user = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
-    return String(user && user.id || "").trim();
-  } catch (err) {
-    return "";
-  }
+    const fromUser = String(user && user.id || "").trim();
+    if (fromUser) return fromUser;
+    const fromInit = userIdFromInitData(tg && tg.initData);
+    if (fromInit) return fromInit;
+  } catch (err) {}
+  return userIdFromInitData(initDataFromLocation());
 }
 function inTelegram() { return Boolean(telegramId()); }
 function tgLockedStaff() { return inTelegram() && state.tgBound && !state.tgSupervisor; }
@@ -1173,24 +1262,96 @@ function dropPending(entry) {
 function dropUpload(id) {
   uploads = uploads.filter((item) => item.id !== id);
 }
+function captureItem(item) {
+  return {
+    site: item.site,
+    assignee: item.assignee || "",
+    content: item.content,
+    link: item.link || "",
+    image_url: item.image_url || "",
+    pinned: item.pinned
+  };
+}
+function applyEditFields(item, fields) {
+  item.site = fields.site;
+  item.shift = "";
+  item.assignee = item.type === "handover" ? (fields.assignee || "") : "";
+  item.content = fields.content;
+  item.link = fields.link || "";
+  item.image_url = fields.image_url || "";
+  item.pinned = asPinned(fields.pinned);
+  item.uploading = false;
+}
+function dropInflightAdd(id) {
+  inflightAdds = inflightAdds.filter((row) => row.id !== id);
+}
+function reapplyInflightEdits() {
+  Object.keys(inflightEdits).forEach((id) => {
+    const item = store.items.find((row) => row.id === id);
+    const patch = inflightEdits[id];
+    if (!item || !patch || !patch.fields) return;
+    const pinned = item.pinned;
+    applyEditFields(item, patch.fields);
+    if (pending.some((row) => row.id === id)) item.pinned = pinned;
+  });
+}
 function mergeItem(raw) {
   if (!raw || !raw.id) return;
   const current = store.items.find((row) => row.id === raw.id) || {};
-  const next = normalizeItem(Object.assign({}, current, raw));
+  const next = normalizeItem(Object.assign({}, current, raw, { uploading: false }));
   const at = store.items.findIndex((row) => row.id === next.id);
   if (at >= 0) store.items[at] = next;
   else store.items.unshift(next);
+  const patch = inflightEdits[next.id];
+  if (patch && patch.fields) applyEditFields(next, patch.fields);
+}
+function replaceOptimistic(tempId, raw) {
+  const next = normalizeItem(Object.assign({}, raw, { uploading: false }));
+  const at = store.items.findIndex((row) => row.id === tempId);
+  const dup = store.items.findIndex((row) => row.id === next.id);
+  if (at >= 0) {
+    store.items[at] = next;
+    if (dup >= 0 && dup !== at) store.items.splice(dup, 1);
+  } else if (dup >= 0) store.items[dup] = next;
+  else store.items.unshift(next);
+}
+function absorbResult(result, previousId) {
+  const serverItem = result && result.item && result.item.id ? result.item : null;
+  if (serverItem) {
+    if (previousId && serverItem.id !== previousId) replaceOptimistic(previousId, serverItem);
+    else mergeItem(serverItem);
+    return;
+  }
+  if (result && Array.isArray(result.items)) {
+    const found = previousId ? result.items.find((row) => String(row && row.id || "") === String(previousId)) : null;
+    if (found) {
+      mergeItem(found);
+      return;
+    }
+    if (result.settings) {
+      if (previousId) store.items = store.items.filter((row) => row.id !== previousId);
+      adopt(result);
+    }
+  }
 }
 function adopt(data) {
   const flying = uploads.slice();
+  const adds = inflightAdds.slice();
   store.settings = normalizeSettings(data && data.settings);
   store.items = (Array.isArray(data && data.items) ? data.items : []).map(normalizeItem).filter((item) => item.id && TYPES.includes(item.type));
+  Object.keys(inflightDeletes).forEach((id) => {
+    store.items = store.items.filter((row) => row.id !== id);
+  });
   flying.forEach((item) => {
+    if (!store.items.some((row) => row.id === item.id)) store.items.unshift(item);
+  });
+  adds.forEach((item) => {
     if (!store.items.some((row) => row.id === item.id)) store.items.unshift(item);
   });
   if (state.site !== "全部" && !store.settings.sites.includes(state.site)) state.site = "全部";
   state.hydrated = true;
   replayPending();
+  reapplyInflightEdits();
   applyTelegramIdentity();
 }
 function demoImageUrl(body) {
@@ -1397,13 +1558,13 @@ function commit(payload) {
     if (!result.ok || (body.action === "verify_pin" && result.valid === false)) {
       throw new Error(result.error || (body.action === "verify_pin" ? "PIN 不正确" : "操作失败"));
     }
-    if (result.items && result.settings) {
-      adopt(result);
+    if (body.action === "delete_item") persistCache();
+    else if (result.item || result.items) {
+      absorbResult(result, body.id);
       persistCache();
-    } else if (result.item) {
-      mergeItem(result.item);
-      persistCache();
-    } else if (body.action !== "verify_pin") await fetchAll();
+    } else if (body.action !== "verify_pin" && body.action !== "add_item" && body.action !== "edit_item" && body.action !== "delete_item" && body.action !== "toggle_pin" && body.action !== "toggle_read" && body.action !== "toggle_resolve") {
+      await fetchAll();
+    }
     return result;
   });
 }
@@ -1425,13 +1586,11 @@ function optimisticCommit(id, mutate, payload) {
         return;
       }
       const result = await apiPost(payload);
-        if (!result.ok) throw new Error(result.error || "操作失败");
-        dropPending(entry);
-        if (result.items && result.settings) adopt(result);
-        else if (result.item) mergeItem(result.item);
-        else await fetchAll();
-        persistCache();
-        render();
+      if (!result.ok) throw new Error(result.error || "操作失败");
+      dropPending(entry);
+      absorbResult(result, id);
+      persistCache();
+      render();
     } catch (err) {
       dropPending(entry);
       const current = store.items.find((row) => row.id === id);
@@ -1500,6 +1659,7 @@ function showCachedOrSkeleton() {
     state.refreshing = true;
     render();
     window.__hydrateMs = performance.now() - started;
+    if (!window.__paintSinceNav) window.__paintSinceNav = performance.now();
     return "cached";
   }
   state.demo = false;
@@ -2080,50 +2240,140 @@ function publish() {
     publishWithImage(payload, image, { type, site, shift, author, assignee, content, link, pinned });
     return;
   }
-  const before = new Set(store.items.map((item) => item.id));
-  run(async () => {
-    await commit(payload);
-    const created = store.items.find((item) => !before.has(item.id));
-    if (type === "handover") lsSet(LS_DRAFT, JSON.stringify({ site: site, assignee: assignee }));
-    state.view = "all";
-    if (site && !isAllSite(site) && state.site !== "全部" && state.site !== site) state.site = site;
-    state.flashId = created ? created.id : "";
-    closeModal();
-    toast(type === "handover" ? "交接已写上" : type === "reminder" ? "提醒已置顶" : "通知已发布");
-    haptic("ok");
-    render();
-    scrollToItem(created && created.id);
+  publishText(payload);
+}
+function publishText(payload) {
+  const tempId = "pending_" + uid();
+  const author = payload.author || "";
+  const optimistic = normalizeItem({
+    id: tempId,
+    created_at: new Date().toISOString(),
+    type: payload.type,
+    site: payload.site,
+    shift: "",
+    author: author,
+    assignee: payload.assignee || "",
+    content: payload.content,
+    pinned: payload.type === "reminder" ? true : asPinned(payload.pinned),
+    status: "open",
+    read_by: store.settings.staff.includes(author) ? [author] : [],
+    resolved_by: "",
+    link: payload.link || "",
+    image_url: ""
+  });
+  store.items.unshift(optimistic);
+  inflightAdds.unshift(optimistic);
+  if (payload.type === "handover") lsSet(LS_DRAFT, JSON.stringify({ site: payload.site, assignee: payload.assignee || "" }));
+  state.view = "all";
+  if (payload.site && !isAllSite(payload.site) && state.site !== "全部" && state.site !== payload.site) state.site = payload.site;
+  state.flashId = tempId;
+  if (state.demo) saveDemo();
+  else persistCache();
+  closeModal();
+  toast(payload.type === "handover" ? "交接已写上" : payload.type === "reminder" ? "提醒已置顶" : "通知已发布");
+  haptic("ok");
+  scrollToItem(tempId);
+  enqueue(async () => {
+    try {
+      if (state.demo) {
+        dropInflightAdd(tempId);
+        store.items = store.items.filter((row) => row.id !== tempId);
+        const result = reduce(store, stampTg(payload));
+        if (!result.ok) throw new Error(result.error || "操作失败");
+        saveDemo();
+        state.flashId = store.items[0] ? store.items[0].id : "";
+        render();
+        return;
+      }
+      const result = await apiPost(payload);
+      if (!result.ok) throw new Error(result.error || "操作失败");
+      dropInflightAdd(tempId);
+      absorbResult(result, tempId);
+      persistCache();
+      if (result.item && result.item.id) state.flashId = result.item.id;
+      render();
+      scrollToItem((result.item && result.item.id) || tempId);
+    } catch (err) {
+      dropInflightAdd(tempId);
+      store.items = store.items.filter((row) => row.id !== tempId);
+      if (state.demo) saveDemo();
+      else persistCache();
+      render();
+      toast(err.message || "没有保存，已还原");
+      haptic("err");
+    }
   });
 }
 function saveEdit(item, fields) {
+  const image = draftImage;
+  const kept = keptImageUrl || "";
+  const previous = captureItem(item);
+  const applied = {
+    site: fields.site,
+    assignee: item.type === "handover" ? (fields.assignee || "") : "",
+    content: fields.content,
+    link: fields.link || "",
+    image_url: image ? image.dataUrl : kept,
+    pinned: fields.pinned
+  };
   const payload = {
     action: "edit_item",
     id: item.id,
     site: fields.site,
     shift: "",
-    assignee: item.type === "handover" ? (fields.assignee || "") : "",
+    assignee: applied.assignee,
     content: fields.content,
     link: fields.link || "",
     pinned: fields.pinned,
-    image_url: draftImage ? "" : (keptImageUrl || ""),
+    image_url: image ? "" : kept,
     staff: state.me || "",
     pin: state.admin ? state.pin : ""
   };
-  if (draftImage) {
-    payload.image_base64 = draftImage.base64;
+  if (image) {
+    payload.image_base64 = image.base64;
     payload.image_mime = "image/jpeg";
-    payload.image_name = draftImage.name;
+    payload.image_name = image.name;
   }
-  run(async () => {
-    await commit(payload);
-    if (item.type === "handover") lsSet(LS_DRAFT, JSON.stringify({ site: fields.site, assignee: fields.assignee || "" }));
-    if (fields.site && !isAllSite(fields.site) && state.site !== "全部" && state.site !== fields.site) state.site = fields.site;
-    state.flashId = item.id;
-    closeModal();
-    toast("已保存修改");
-    haptic("ok");
-    render();
-    scrollToItem(item.id);
+  applyEditFields(item, applied);
+  const gen = ++editSerial;
+  inflightEdits[item.id] = { gen: gen, before: previous, fields: applied };
+  if (item.type === "handover") lsSet(LS_DRAFT, JSON.stringify({ site: fields.site, assignee: fields.assignee || "" }));
+  if (fields.site && !isAllSite(fields.site) && state.site !== "全部" && state.site !== fields.site) state.site = fields.site;
+  state.flashId = item.id;
+  if (state.demo) saveDemo();
+  else persistCache();
+  closeModal();
+  toast("已保存修改");
+  haptic("ok");
+  scrollToItem(item.id);
+  enqueue(async () => {
+    const currentGen = () => inflightEdits[item.id] && inflightEdits[item.id].gen === gen;
+    try {
+      let result;
+      if (state.demo) {
+        result = reduce(store, stampTg(payload));
+        if (!result.ok) throw new Error(result.error || "操作失败");
+        saveDemo();
+      } else {
+        result = await apiPost(payload);
+        if (!result.ok) throw new Error(result.error || "操作失败");
+      }
+      if (!currentGen()) return;
+      delete inflightEdits[item.id];
+      absorbResult(result, item.id);
+      if (!state.demo) persistCache();
+      render();
+    } catch (err) {
+      if (!currentGen()) return;
+      delete inflightEdits[item.id];
+      const current = store.items.find((row) => row.id === item.id);
+      if (current) applyEditFields(current, previous);
+      if (state.demo) saveDemo();
+      else persistCache();
+      render();
+      toast(err.message || "没有保存，已还原");
+      haptic("err");
+    }
   });
 }
 function publishWithImage(payload, image, meta) {
@@ -2171,8 +2421,7 @@ function publishWithImage(payload, image, meta) {
         const result = await apiPost(payload);
         if (!result.ok) throw new Error(result.error || "操作失败");
         dropUpload(tempId);
-        if (result.items && result.settings) adopt(result);
-        else await fetchAll();
+        absorbResult(result, tempId);
         created = (result.item && store.items.find((row) => row.id === result.item.id)) || store.items.find((row) => !before.has(row.id) && row.id !== tempId) || null;
         if (created && !created.image_url) created.image_url = image.dataUrl;
         if (created && meta.link && !created.link) created.link = meta.link;
@@ -2419,20 +2668,45 @@ function markResolve(id, fromAdminLine) {
 }
 function markPin(id) {
   if (!state.admin) return;
-  run(async () => {
-    await commit({ action: "toggle_pin", id: id, pin: state.pin });
-    const item = store.items.find((row) => row.id === id);
-    toast(item && item.pinned ? "已置顶" : "已取消置顶");
-    render();
-  });
+  const item = store.items.find((row) => row.id === id);
+  if (!item) return;
+  const next = !item.pinned;
+  optimisticCommit(id, (row) => { row.pinned = next; }, { action: "toggle_pin", id: id, pin: state.pin });
+  toast(next ? "已置顶" : "已取消置顶");
 }
 function removeItem(id) {
   if (!state.admin) return;
-  run(async () => {
-    await commit({ action: "delete_item", id: id, pin: state.pin });
-    closeModal();
-    toast("已删除");
-    render();
+  const at = store.items.findIndex((row) => row.id === id);
+  if (at < 0) return;
+  const removed = store.items[at];
+  store.items.splice(at, 1);
+  inflightDeletes[id] = removed;
+  if (state.demo) saveDemo();
+  else persistCache();
+  closeModal();
+  toast("已删除");
+  haptic("ok");
+  enqueue(async () => {
+    try {
+      if (state.demo) {
+        delete inflightDeletes[id];
+        saveDemo();
+        return;
+      }
+      const result = await apiPost({ action: "delete_item", id: id, pin: state.pin });
+      if (!result.ok) throw new Error(result.error || "操作失败");
+      delete inflightDeletes[id];
+      persistCache();
+      render();
+    } catch (err) {
+      const back = inflightDeletes[id];
+      delete inflightDeletes[id];
+      if (back && !store.items.some((row) => row.id === id)) store.items.splice(Math.min(at, store.items.length), 0, back);
+      persistCache();
+      render();
+      toast(err.message || "没有保存，已还原");
+      haptic("err");
+    }
   });
 }
 function onInput(event) {
@@ -2478,8 +2752,14 @@ function setupTelegram() {
     if (typeof tg.setBackgroundColor === "function") tg.setBackgroundColor("#F2F4F7");
   } catch (err) {}
 }
+function onTelegramReady() {
+  setupTelegram();
+  applyTelegramIdentity();
+  if (document.getElementById("feed")) render();
+}
+window.__onTelegram = onTelegramReady;
 function silentRefresh() {
-  if (state.demo || state.loading || state.refreshing || busy || state.modalOpen || document.hidden || pending.length || uploads.length) return;
+  if (state.demo || state.loading || state.refreshing || busy || state.modalOpen || document.hidden || pending.length || uploads.length || inflightAdds.length || Object.keys(inflightEdits).length || Object.keys(inflightDeletes).length) return;
   reload({ keep: true, silent: true });
 }
 function bindPull() {
