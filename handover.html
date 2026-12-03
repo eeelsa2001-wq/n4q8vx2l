@@ -3,41 +3,37 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#eef1f6">
+<meta name="theme-color" content="#F2F4F7">
 <meta name="color-scheme" content="light">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="description" content="CS 开工必看交接板：主管提醒、大群通知和上一班交接。">
-<title>CS 开工必看交接板</title>
-<!-- Backend: apps-script/Code.gs. Set DEFAULT_API_URL in the page script below. -->
+<meta name="description" content="CS 交接板：主管提醒、大群通知和上一班交接。">
+<link rel="icon" href="data:,">
+<title>CS 交接板</title>
+<!-- Backend: apps-script/Code.gs. DEFAULT_API_URL is the built-in Web App. -->
 <style>
   :root {
-    --bg: #eef1f6;
+    --bg: #F2F4F7;
     --card: #ffffff;
-    --ink: #14181f;
-    --muted: #667084;
-    --line: #e4e7ec;
-    --red: #d3163b;
-    --red-soft: #fff1f3;
-    --blue: #1d4ed8;
-    --blue-soft: #f3f7ff;
-    --amber: #9a6700;
-    --amber-soft: #fff6e6;
-    --green: #067647;
-    --green-soft: #e7f6ee;
-    --shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 10px 28px rgba(16, 24, 40, 0.06);
+    --ink: #1C1C1E;
+    --muted: #8E8E93;
+    --line: rgba(28, 28, 30, 0.08);
+    --blue: #007AFF;
+    --red: #EF4444;
+    --ios-red: #FF3B30;
+    --track: #E5E7EB;
+    --shadow: 0 0 0 0.5px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 20px rgba(15, 23, 42, 0.035);
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
   body {
     min-height: 100dvh;
-    background:
-      radial-gradient(900px 280px at 50% -120px, #ffffff 0%, rgba(255, 255, 255, 0) 70%),
-      var(--bg);
+    background: var(--bg);
     color: var(--ink);
-    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
     line-height: 1.45;
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
   button, input, textarea { font-family: inherit; }
   button { cursor: pointer; border: 0; background: none; color: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
@@ -46,171 +42,487 @@
   .wrap {
     width: min(480px, 100%);
     margin: 0 auto;
-    padding: calc(10px + env(safe-area-inset-top)) 16px calc(132px + env(safe-area-inset-bottom));
+    padding: calc(6px + env(safe-area-inset-top)) 16px calc(112px + env(safe-area-inset-bottom));
   }
-  body.is-admin .wrap { padding-bottom: calc(188px + env(safe-area-inset-bottom)); }
   header {
     position: sticky;
     top: 0;
     z-index: 20;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin: 0 -16px 12px;
-    padding: 6px 16px 12px;
-    background: var(--bg);
+    padding: 6px 0 10px;
+    background: rgba(242, 244, 247, 0.94);
+    backdrop-filter: saturate(180%) blur(16px);
   }
-  .title-row, .me, .title-actions { display: flex; align-items: center; }
-  .title-row { justify-content: space-between; align-items: flex-start; gap: 12px; }
-  .title-copy { flex: 1; min-width: 0; }
-  .kicker { margin: 0; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; }
-  h1 { margin: 0; font-size: 22px; letter-spacing: -0.03em; line-height: 1.2; }
-  .clock { margin: 2px 0 0; color: var(--muted); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
-  .title-actions { flex: none; gap: 8px; }
-  .icon, .lock, .me button, .scroller button, .segment button, .act, .readpill, .mine, .primary, .dock-row button, .demo button, .pad button {
-    min-height: 44px;
-  }
-  .icon {
-    width: 44px;
-    height: 44px;
-    border-radius: 999px;
-    background: var(--card);
-    border: 1px solid var(--line);
-    font-size: 20px;
-  }
-  .icon.spin { animation: spin 0.8s linear infinite; }
-  .lock {
-    padding: 0 12px;
-    border-radius: 999px;
-    background: var(--card);
-    border: 1px solid var(--line);
-    font-size: 14px;
+  .top { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+  h1 {
+    margin: 0;
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 22px;
+    line-height: 1.15;
     font-weight: 800;
+    letter-spacing: -0.045em;
+    color: #111113;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  .lock[data-admin="1"] { background: var(--ink); color: white; border-color: var(--ink); }
-  #controls { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
-  .me { gap: 8px; }
-  .me span { color: var(--muted); font-size: 13px; font-weight: 800; flex: none; }
-  .me button, .scroller button {
-    padding: 0 14px;
-    border-radius: 999px;
-    background: var(--card);
-    border: 1px solid var(--line);
-    font-weight: 800;
-  }
-  .me button[aria-pressed="true"], .scroller button[aria-pressed="true"] { background: var(--ink); color: white; border-color: var(--ink); }
-  .scroller { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
-  .scroller::-webkit-scrollbar { display: none; }
-  .scroller button { flex: 0 0 auto; }
-  .segment { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: #e5e8ee; }
-  .segment button { border-radius: 10px; font-weight: 800; }
-  .segment button[aria-pressed="true"] { background: var(--card); box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08); }
-  .unread { border-radius: 16px; padding: 10px 12px; min-height: 52px; }
-  .unread.hot { background: var(--red); color: white; }
-  .unread.ok { background: var(--green-soft); color: var(--green); }
-  .unread.idle { background: var(--card); color: var(--muted); border: 1px dashed #d0d5dd; }
-  .unread-line { margin: 0; font-weight: 800; font-size: 15px; }
-  .unread.hot strong, .unread.ok strong { font-size: 28px; line-height: 1; font-variant-numeric: tabular-nums; margin: 0 2px; }
-  .unread-more { margin: 4px 0 0; font-size: 12px; font-weight: 700; opacity: 0.9; }
-  .demo {
-    display: flex;
+  .tools { display: flex; align-items: center; gap: 6px; flex: none; }
+  .badge-unread {
+    display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 12px;
-    padding: 8px 8px 8px 12px;
-    border-radius: 14px;
-    background: var(--amber-soft);
-    color: var(--amber);
-    border: 1px solid #f3e0b5;
+    gap: 4px;
+    height: 24px;
+    padding: 0 8px 0 7px;
+    border-radius: 999px;
+    background: #FFF1F0;
+    color: var(--ios-red);
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    letter-spacing: -0.01em;
+  }
+  .badge-unread i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--ios-red);
+    box-shadow: 0 0 0 2px rgba(255, 59, 48, 0.12);
+  }
+  .who { position: relative; }
+  .who-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 8px 0 4px;
+    border-radius: 999px;
+    background: #fff;
+    box-shadow: 0 0 0 0.5px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.05);
     font-size: 13px;
     font-weight: 700;
-    line-height: 1.4;
+    color: var(--ink);
   }
-  .demo p { margin: 0; }
-  .demo button { padding: 0 14px; border-radius: 12px; background: white; border: 1px solid #efd7a4; font-weight: 800; }
-  .section { margin: 18px 0 8px; }
-  .section h2 { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; font-size: 15px; }
-  .section .count { color: var(--muted); font-size: 12px; font-weight: 800; }
-  .dot { width: 8px; height: 8px; border-radius: 99px; background: var(--red); display: inline-block; }
+  .who-name { max-width: 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .who-btn svg, .icon-btn svg { display: block; }
+  .who-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    min-width: 168px;
+    padding: 6px;
+    background: #fff;
+    border-radius: 14px;
+    box-shadow: 0 12px 32px rgba(16, 24, 40, 0.14), 0 0 0 0.5px rgba(16, 24, 40, 0.06);
+    z-index: 5;
+  }
+  .who-menu button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 40px;
+    padding: 0 10px;
+    border-radius: 10px;
+    font-weight: 700;
+    font-size: 14px;
+    text-align: left;
+  }
+  .who-menu button[aria-pressed="true"], .who-menu button:hover { background: #F2F4F7; }
+  .av {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: inline-grid;
+    place-items: center;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 800;
+    flex: none;
+    background: #4C6EF5;
+  }
+  .av.c1 { background: #12B886; }
+  .av.c2 { background: #FD7E14; }
+  .av.placeholder { background: #DEE2E6; }
+  .icon-btn {
+    width: 26px;
+    height: 30px;
+    display: grid;
+    place-items: center;
+    color: #3A3A3C;
+    flex: none;
+  }
+  .icon-btn.lock[data-admin="1"] { color: var(--blue); }
+  .dotspin {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 1.5px solid var(--blue);
+    border-right-color: transparent;
+    animation: spin 0.7s linear infinite;
+  }
+  .segment {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    height: 32px;
+    margin-top: 12px;
+    padding: 2px;
+    border-radius: 10px;
+    background: var(--track);
+  }
+  .segment button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    border-radius: 8px;
+    color: #636366;
+    font-size: 13px;
+    font-weight: 650;
+  }
+  .segment button[aria-pressed="true"] {
+    background: #fff;
+    color: var(--ink);
+    font-weight: 700;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), 0 0 0 0.5px rgba(15, 23, 42, 0.04);
+  }
+  .seg-count {
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 99px;
+    background: var(--ios-red);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 800;
+    line-height: 16px;
+    text-align: center;
+  }
+  .scroller {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .scroller::-webkit-scrollbar { display: none; }
+  .scroller button {
+    flex: 0 0 auto;
+    height: 28px;
+    min-height: 28px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: #fff;
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 650;
+    box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+  .scroller button[aria-pressed="true"] {
+    background: #1C1C1E;
+    color: #fff;
+    box-shadow: none;
+  }
   .card {
     background: var(--card);
-    border: 1px solid rgba(16, 24, 40, 0.06);
-    border-radius: 18px;
-    padding: 14px;
-    margin: 0 0 12px;
+    border-radius: 16px;
+    padding: 14px 14px 12px;
+    margin: 0 0 8px;
     box-shadow: var(--shadow);
-    scroll-margin-top: 156px;
-    scroll-margin-bottom: 220px;
+    scroll-margin-top: 168px;
+    scroll-margin-bottom: 120px;
   }
-  .act, .mine, .readpill { scroll-margin-bottom: 200px; scroll-margin-top: 156px; }
-  .card.reminder { background: linear-gradient(180deg, var(--red-soft) 0%, #fff 46%); border-color: #ffd0d8; border-left: 4px solid var(--red); }
-  .card.notice { background: linear-gradient(180deg, var(--blue-soft) 0%, #fff 42%); border-color: #d5e4ff; border-left: 4px solid var(--blue); }
-  .card.handover { border-left: 4px solid #d0d5dd; }
-  .card.flash { animation: flash 1.2s ease; }
-  .card-top, .meta, .readrow, .actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .badge { display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 800; background: #f2f4f7; color: #344054; }
-  .card.reminder .badge.kind { background: #ffe4e8; color: var(--red); }
-  .card.notice .badge.kind { background: #fff1d6; color: var(--amber); }
-  .badge.pin { background: var(--ink); color: white; }
-  .badge.done { background: var(--green-soft); color: var(--green); }
-  .meta { margin-top: 8px; color: var(--muted); font-size: 12px; font-weight: 700; }
-  .chip { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 999px; background: #f2f4f7; color: #344054; }
-  .meta time { margin-left: auto; font-weight: 650; font-variant-numeric: tabular-nums; }
-  .content { margin: 10px 0 0; font-size: 16px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .reads { margin-top: 12px; }
-  .reads-label { margin: 0 0 6px; color: var(--muted); font-size: 12px; font-weight: 800; }
-  .readpill {
-    min-width: 72px;
-    padding: 6px 10px;
-    border-radius: 14px;
-    border: 1px solid #d8dee8;
-    background: white;
-    display: inline-flex;
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-    line-height: 1.15;
+  .card.reminder {
+    position: relative;
+    overflow: hidden;
+    background: #FFF5F5;
+    box-shadow: 0 0 0 0.5px rgba(239, 68, 68, 0.08), 0 8px 20px rgba(15, 23, 42, 0.035);
   }
-  .readpill .nm { font-size: 13px; font-weight: 800; }
-  .readpill .st { font-size: 11px; font-weight: 800; color: #98a2b3; }
-  .readpill.on { background: var(--green-soft); border-color: #b7ebc9; }
-  .readpill.on .st { color: var(--green); }
-  .mine { width: 100%; margin-top: 8px; border-radius: 12px; background: var(--ink); color: white; font-weight: 800; }
-  .mine.on { background: var(--green-soft); color: var(--green); }
-  .actions { margin-top: 10px; }
-  .act { padding: 0 12px; border-radius: 12px; background: #f2f4f7; font-weight: 800; font-size: 14px; }
-  .act.solid { background: var(--ink); color: white; }
-  .act.danger { background: #fff1f3; color: var(--red); }
-  .empty { text-align: center; padding: 28px 12px; }
-  .empty strong { display: block; font-size: 17px; }
-  .empty p { margin: 6px 0 0; color: var(--muted); }
-  .empty .act { margin-top: 12px; }
-  .foot { margin: 18px 0 0; color: var(--muted); font-size: 12px; }
-  .foot a { color: var(--muted); }
-  .sk { height: 12px; border-radius: 8px; margin-top: 10px; background: linear-gradient(90deg, #eef1f6, #f8fafc, #eef1f6); background-size: 200% 100%; animation: shimmer 1.2s infinite; }
-  .sk.lg { height: 64px; }
-  .sk.sm { width: 40%; margin-top: 0; }
-  #dock {
-    position: fixed;
+  .card.reminder::before {
+    content: "";
+    position: absolute;
     left: 0;
-    right: 0;
+    top: 0;
     bottom: 0;
-    z-index: 30;
-    background: rgba(255, 255, 255, 0.94);
-    backdrop-filter: blur(16px);
-    border-top: 1px solid rgba(16, 24, 40, 0.06);
+    width: 3.5px;
+    background: #EF4444;
   }
-  .dock-inner { width: min(480px, 100%); margin: 0 auto; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
-  .dock-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 8px; }
-  .dock-row button { border-radius: 12px; background: white; border: 1px solid var(--line); font-size: 13px; font-weight: 800; }
-  .primary { width: 100%; min-height: 48px; border-radius: 14px; background: var(--ink); color: white; font-size: 16px; font-weight: 800; }
+  .card.flash { animation: flash 1.1s ease; }
+  .card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .card-lead {
+    display: flex;
+    align-items: baseline;
+    gap: 0;
+    min-width: 0;
+    flex: 1;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .kind {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+  .kind .emoji { font-size: 14px; line-height: 1; }
+  .meta {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+  }
+  .site-pill {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    max-width: 42%;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .site-pill.reminder { background: #FFE3E1; color: #E03131; }
+  .site-pill.notice { background: #E7F5FF; color: #1971C2; }
+  .site-pill.handover { background: #F1F3F5; color: #343A40; }
+  .content {
+    margin: 10px 0 0;
+    font-size: 15px;
+    line-height: 1.55;
+    color: #1C1C1E;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .link-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 10px;
+    height: 28px;
+    padding: 0 10px 0 8px;
+    border-radius: 999px;
+    background: rgba(0, 122, 255, 0.08);
+    color: var(--blue);
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .shot-wrap { position: relative; margin-top: 10px; }
+  .shot-btn { display: block; width: 100%; padding: 0; border-radius: 10px; }
+  .shot {
+    display: block;
+    width: 100%;
+    max-height: 180px;
+    object-fit: cover;
+    border-radius: 10px;
+    border: 0.5px solid rgba(28, 28, 30, 0.08);
+    background: #F2F4F7;
+  }
+  .uploading {
+    position: absolute;
+    left: 8px;
+    bottom: 8px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 999px;
+    background: rgba(28, 28, 30, 0.72);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+  }
+  .archive-search {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    margin-top: 10px;
+    padding: 0 8px 0 12px;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 0 0 0.5px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+  .archive-search input {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    font-size: 16px;
+    color: var(--ink);
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  .archive-search input:focus { outline: none; }
+  .archive-search input::-webkit-search-decoration,
+  .archive-search input::-webkit-search-cancel-button { display: none; }
+  .search-clear {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #E5E5EA;
+    color: #636366;
+    font-size: 14px;
+    line-height: 22px;
+    flex: none;
+  }
+  .search-clear[hidden] { display: none; }
+  .file-row { display: flex; align-items: center; gap: 10px; }
+  .file-btn {
+    display: inline-flex;
+    align-items: center;
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 999px;
+    background: #F2F4F7;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .file-btn input { display: none; }
+  .thumb {
+    position: relative;
+    width: 72px;
+    height: 72px;
+    border-radius: 12px;
+    overflow: hidden;
+    background: #F2F4F7;
+    box-shadow: inset 0 0 0 0.5px rgba(28, 28, 30, 0.08);
+  }
+  .thumb[hidden] { display: none; }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb .x { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; font-size: 14px; background: rgba(255, 255, 255, 0.94); }
+  #lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    background: rgba(0, 0, 0, 0.9);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  #lightbox[hidden] { display: none; }
+  #lightbox img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 12px; }
+  #lightbox .x {
+    position: absolute;
+    top: calc(12px + env(safe-area-inset-top));
+    right: 12px;
+    z-index: 2;
+    background: rgba(255, 255, 255, 0.94);
+    color: #1C1C1E;
+  }
+  .card-foot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(28, 28, 30, 0.06);
+  }
+  .card.reminder .card-foot { border-top-color: rgba(224, 49, 49, 0.12); }
+  .receipts { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; flex: 1; }
+  .receipt {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    padding: 0 8px 0 3px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .receipt .av { width: 18px; height: 18px; font-size: 10px; }
+  .receipt.on.c0 { background: #EEF2FF; color: #1C1C1E; }
+  .receipt.on.c1 { background: #E6FCF5; color: #1C1C1E; }
+  .receipt.on.c2 { background: #FFF4E6; color: #1C1C1E; }
+  .receipt.on.c0 .ck { color: #3B5BDB; }
+  .receipt.on.c1 .ck { color: #0CA678; }
+  .receipt.on.c2 .ck { color: #F76707; }
+  .receipt.off { background: #F1F3F5; color: #868E96; }
+  .receipt.off .av { background: #DEE2E6; color: #868E96; }
+  .receipt .ck { font-size: 12px; font-weight: 800; }
+  .act-btn {
+    flex: none;
+    height: 28px;
+    margin-left: auto;
+    padding: 0 12px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .act-btn.go { background: var(--blue); color: #fff; }
+  .act-btn.done { background: #fff; color: #8E8E93; box-shadow: inset 0 0 0 1px #E5E5EA; }
+  .act-btn:active, .fab:active, .primary:active { transform: scale(0.98); }
+  .admin-line { display: flex; gap: 4px; margin-top: 4px; }
+  .admin-line button { min-height: 28px; padding: 0 8px; border-radius: 8px; color: #8E8E93; font-size: 12px; font-weight: 700; }
+  .admin-line .danger { color: var(--ios-red); }
+  .empty-state {
+    text-align: center;
+    padding: 36px 16px;
+    background: #fff;
+    border-radius: 16px;
+    box-shadow: var(--shadow);
+  }
+  .empty-state strong { display: block; font-size: 16px; letter-spacing: -0.02em; }
+  .empty-state p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+  .empty-state .act-btn, .empty-state .text-btn { margin-top: 14px; }
+  .text-btn { min-height: 36px; padding: 0 12px; color: var(--blue); font-weight: 700; }
+  .foot { margin: 14px 0 0; color: var(--muted); font-size: 12px; text-align: center; }
+  .foot a { color: var(--muted); }
+  .sk {
+    display: block;
+    height: 12px;
+    border-radius: 8px;
+    background: linear-gradient(90deg, #ECEEF2, #F8F9FB, #ECEEF2);
+    background-size: 200% 100%;
+    animation: shimmer 1.2s infinite;
+  }
+  .card.skel .card-head { margin-bottom: 2px; }
+  .card.skel .sk.k { width: 96px; height: 14px; }
+  .card.skel .sk.s { width: 58px; height: 22px; border-radius: 99px; margin-left: auto; }
+  .card.skel .sk.line { height: 14px; margin-top: 10px; }
+  .card.skel .sk.w90 { width: 94%; }
+  .card.skel .sk.w60 { width: 68%; }
+  .card.skel .sk.pill { width: 76px; height: 26px; border-radius: 99px; }
+  .card.skel .sk.btn { width: 58px; height: 28px; border-radius: 99px; margin-left: auto; }
+  .scroller .sk { height: 28px; border-radius: 99px; flex: none; }
+  .scroller .sk.c1 { width: 64px; }
+  .scroller .sk.c2 { width: 84px; }
+  .scroller .sk.c3 { width: 72px; }
+  .fab {
+    position: fixed;
+    z-index: 30;
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    height: 44px;
+    padding: 0 18px;
+    border-radius: 999px;
+    background: #007AFF;
+    color: #fff;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    box-shadow: 0 8px 18px rgba(0, 122, 255, 0.32), 0 1px 2px rgba(0, 122, 255, 0.18);
+  }
+  body.modal-open .fab { visibility: hidden; }
   #modal {
     position: fixed;
     inset: 0;
     z-index: 40;
-    background: rgba(16, 20, 28, 0.48);
+    background: rgba(16, 20, 28, 0.42);
     display: flex;
     align-items: flex-end;
     justify-content: center;
@@ -220,61 +532,103 @@
     width: min(480px, 100%);
     max-height: min(92dvh, 860px);
     overflow: auto;
-    background: white;
-    border-radius: 24px 24px 0 0;
+    background: #fff;
+    border-radius: 22px 22px 0 0;
     padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
-    box-shadow: 0 -12px 40px rgba(16, 24, 40, 0.18);
+    box-shadow: 0 -12px 40px rgba(16, 24, 40, 0.16);
   }
-  .handle { width: 40px; height: 4px; border-radius: 99px; background: #e4e7ec; margin: 4px auto 10px; }
+  .handle { width: 36px; height: 4px; border-radius: 99px; background: #E5E5EA; margin: 4px auto 12px; }
   .sheet-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
-  .sheet h2 { margin: 0; font-size: 20px; letter-spacing: -0.03em; }
+  .sheet h2 { margin: 0; font-size: 20px; letter-spacing: -0.03em; font-weight: 800; }
   .sub, .hint { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
   .field { margin: 14px 0; }
-  .field p, .count { margin: 0 0 8px; font-size: 13px; font-weight: 800; }
-  .count { text-align: right; color: #98a2b3; font-weight: 700; margin: 4px 0 0; }
+  .field p, .count { margin: 0 0 8px; font-size: 13px; font-weight: 700; }
+  .count { text-align: right; color: #AEAEB2; font-weight: 600; margin: 4px 0 0; }
   .choices { display: flex; flex-wrap: wrap; gap: 8px; }
-  .choices button { min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid #d8dee8; background: white; font-weight: 800; }
-  .choices button[aria-pressed="true"] { background: var(--ink); color: white; border-color: var(--ink); }
+  .choices button {
+    min-height: 34px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: #F2F4F7;
+    font-weight: 700;
+    font-size: 14px;
+  }
+  .choices button[aria-pressed="true"] { background: #1C1C1E; color: #fff; }
   textarea, input[type="url"] {
     width: 100%;
-    border: 1px solid #d8dee8;
+    border: 0;
     border-radius: 14px;
     padding: 12px;
     font-size: 16px;
-    background: #f8fafc;
+    background: #F2F4F7;
     color: var(--ink);
   }
   textarea { min-height: 140px; resize: vertical; line-height: 1.5; }
-  .sheet-foot { position: sticky; bottom: 0; background: white; padding-top: 8px; }
-  .pin-box { position: relative; margin: 8px 0 8px; }
-  .pin-error { min-height: 22px; margin: 0 0 8px; text-align: center; color: var(--red); font-size: 14px; font-weight: 800; }
-  .dots { display: flex; gap: 14px; justify-content: center; min-height: 44px; align-items: center; }
-  .dots i { width: 14px; height: 14px; border-radius: 99px; border: 2px solid #c5ccd6; display: block; }
+  .sheet-foot { position: sticky; bottom: 0; background: #fff; padding-top: 8px; }
+  .menu-list { display: flex; flex-direction: column; gap: 8px; margin: 16px 0 8px; }
+  .menu-list button {
+    min-height: 50px;
+    padding: 0 16px;
+    border-radius: 14px;
+    background: #F2F4F7;
+    font-size: 16px;
+    font-weight: 700;
+    text-align: left;
+  }
+  .pin-box { position: relative; margin: 14px 0 0; }
+  .pin-error {
+    min-height: 22px;
+    margin: 8px 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    color: var(--ios-red);
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .pin-error:not(:empty) {
+    min-height: 36px;
+    padding: 8px 12px;
+    background: #FFF5F5;
+    border-radius: 12px;
+  }
+  .dots { display: flex; gap: 16px; justify-content: center; min-height: 36px; align-items: center; }
+  .dots i { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #C7C7CC; display: block; }
   .dots i.on { background: var(--ink); border-color: var(--ink); }
-  .pin-capture { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; }
+  .pin-capture { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; caret-color: transparent; }
   .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .pad button { height: 56px; border-radius: 16px; background: #f3f5f8; font-size: 22px; font-weight: 800; }
-  .pad button.back { font-size: 16px; }
-  .pad button:active, .primary:active, .mine:active { transform: scale(0.98); }
-  .confirm-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
-  .confirm-row button, .sheet .ghost { min-height: 48px; border-radius: 14px; font-weight: 800; }
-  .ghost { background: #f2f4f7; }
-  .danger-solid { background: var(--red); color: white; }
-  .x { width: 44px; height: 44px; border-radius: 999px; background: #f2f4f7; font-size: 20px; flex: none; }
+  .pad button { height: 54px; border-radius: 14px; background: #F2F4F7; font-size: 22px; font-weight: 600; color: var(--ink); }
+  .pad button.back { font-size: 15px; font-weight: 700; }
+  .pad button:active { background: #E5E5EA; }
+  .primary {
+    width: 100%;
+    min-height: 48px;
+    border-radius: 14px;
+    background: var(--blue);
+    color: #fff;
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .confirm-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 18px; }
+  .confirm-row button, .sheet .ghost { min-height: 48px; border-radius: 14px; font-weight: 700; }
+  .ghost { background: #F2F4F7; width: 100%; margin-top: 8px; }
+  .danger-solid { background: var(--ios-red); color: #fff; }
+  .x { width: 32px; height: 32px; border-radius: 50%; background: #F2F4F7; font-size: 18px; flex: none; color: #636366; }
   #toast {
     position: fixed;
     left: 50%;
-    top: calc(8px + env(safe-area-inset-top));
+    top: calc(10px + env(safe-area-inset-top));
     transform: translate(-50%, -140%);
     opacity: 0;
     z-index: 70;
     max-width: min(360px, calc(100% - 32px));
-    background: var(--ink);
-    color: white;
-    padding: 12px 16px;
+    background: rgba(28, 28, 30, 0.92);
+    color: #fff;
+    padding: 10px 16px;
     border-radius: 999px;
     font-size: 14px;
-    font-weight: 800;
+    font-weight: 650;
     text-align: center;
     transition: transform 0.2s ease, opacity 0.2s ease;
     pointer-events: none;
@@ -286,26 +640,34 @@
     left: 50%;
     transform: translateX(-50%);
     z-index: 35;
-    background: var(--ink);
-    color: white;
+    background: rgba(28, 28, 30, 0.92);
+    color: #fff;
     border-radius: 999px;
     padding: 8px 14px;
     font-size: 13px;
-    font-weight: 800;
+    font-weight: 700;
   }
   #ptr[hidden] { display: none; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
-  @keyframes flash { from { box-shadow: 0 0 0 3px rgba(211, 22, 59, 0.28); } }
+  @keyframes flash { from { box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.28); } }
   @keyframes shake {
     0%, 100% { transform: translateX(0); }
     25% { transform: translateX(-6px); }
     75% { transform: translateX(6px); }
   }
   .shake { animation: shake 0.35s linear; }
+  @media (min-width: 520px) {
+    .fab { right: calc(50vw - 240px + 16px); }
+  }
   @media (min-width: 760px) {
     #modal { align-items: center; padding: 24px; }
-    .sheet { border-radius: 24px; }
+    .sheet { border-radius: 22px; }
+  }
+  @media (max-width: 360px) {
+    h1 { font-size: 18px; }
+    .badge-unread { font-size: 11px; padding: 0 6px 0 6px; }
+    .who-name { max-width: 64px; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -315,14 +677,16 @@
 <body>
 <div class="wrap">
   <header id="header"></header>
-  <div id="controls"></div>
-  <div id="banner"></div>
-  <main id="feed" aria-live="polite"></main>
+  <main id="feed" data-testid="feed" aria-live="polite"></main>
 </div>
-<div id="dock"></div>
+<button type="button" class="fab" data-action="compose" data-type="handover" data-testid="new-handover">+ 写交接</button>
 <div id="modal" hidden role="dialog" aria-modal="true" aria-hidden="true"></div>
 <div id="toast" role="status" data-testid="toast"></div>
 <div id="ptr" hidden>下拉刷新</div>
+<div id="lightbox" hidden>
+  <button type="button" class="x" data-action="close-lightbox" aria-label="关闭">×</button>
+  <img id="lightbox-img" alt="">
+</div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
 const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbw1ZSX91bY7UHtfC7sdQ7yqcUkexUQcrYqqaR1Vpp13tMwQP3vPGtztCxHNBgnIVKwg/exec";
@@ -334,14 +698,10 @@ const LS_API = "cs-handover-api-url";
 const LS_API_SET = "cs-handover-api-set";
 const LS_ME = "cs-handover-me";
 const LS_DRAFT = "cs-handover-draft";
+const LS_CACHE = "cs-handover-cache:";
 const DEMO_KEY = "cs-handover-demo-v2";
 const SS_ADMIN = "cs-handover-admin";
 const SS_PIN = "cs-handover-pin";
-const SECTION = {
-  reminder: { title: "主管置顶提醒", emoji: "🔴" },
-  notice: { title: "大群重要通知", emoji: "📢" },
-  handover: { title: "上一班交接事项", emoji: "📝" }
-};
 const state = {
   apiUrl: "",
   demo: true,
@@ -349,14 +709,17 @@ const state = {
   admin: false,
   pin: "",
   site: "全部",
-  view: "open",
+  view: "all",
   loading: true,
   refreshing: false,
+  hydrated: false,
   error: "",
   modalOpen: false,
+  meMenu: false,
   afterPin: "",
   flashId: "",
-  bootMessage: ""
+  bootMessage: "",
+  archiveQuery: ""
 };
 let store = { settings: { staff: DEMO_STAFF.slice(), sites: DEMO_SITES.slice(), spreadsheetUrl: "" }, items: [] };
 let queue = Promise.resolve();
@@ -366,6 +729,11 @@ let pinEditing = false;
 let pinFails = 0;
 let pinLockUntil = 0;
 let toastTimer = 0;
+let pending = [];
+let uploads = [];
+let draftImage = null;
+let imageBusy = false;
+const painted = {};
 
 function lsGet(key) { try { return localStorage.getItem(key); } catch (err) { return null; } }
 function lsSet(key, value) { try { localStorage.setItem(key, value); } catch (err) {} }
@@ -415,21 +783,106 @@ function resolveApiUrl() {
   if (lsGet(LS_API_SET) === "1") return sanitizeApiUrl(lsGet(LS_API) || "");
   return sanitizeApiUrl(DEFAULT_API_URL);
 }
+function cacheKey(url) { return LS_CACHE + url; }
+function readCache(url) {
+  if (!url) return null;
+  try {
+    const parsed = JSON.parse(lsGet(cacheKey(url)) || "");
+    if (!parsed || typeof parsed !== "object" || !parsed.settings || !Array.isArray(parsed.items)) return null;
+    return parsed;
+  } catch (err) {
+    return null;
+  }
+}
+function persistCache() {
+  if (!state.apiUrl || state.demo) return;
+  lsSet(cacheKey(state.apiUrl), JSON.stringify({
+    settings: {
+      staff: store.settings.staff,
+      sites: store.settings.sites,
+      spreadsheetUrl: store.settings.spreadsheetUrl || ""
+    },
+    items: store.items.filter((item) => !item.uploading).map((item) => ({
+      id: item.id,
+      created_at: item.created_at,
+      type: item.type,
+      site: item.site,
+      shift: item.shift,
+      author: item.author,
+      content: item.content,
+      pinned: item.pinned,
+      status: item.status,
+      read_by: item.read_by,
+      resolved_by: item.resolved_by,
+      link: item.link || "",
+      image_url: String(item.image_url || "").indexOf("data:") === 0 ? "" : (item.image_url || "")
+    })),
+    cachedAt: Date.now()
+  }));
+}
+function cleanLink(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return "";
+  if (/^t\.me\//i.test(text)) return "https://" + text;
+  if (/^https:\/\//i.test(text) || /^http:\/\//i.test(text)) return text.slice(0, 500);
+  return null;
+}
+function isTelegramLink(url) {
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, "").toLowerCase();
+    return host === "t.me" || host === "telegram.me";
+  } catch (err) {
+    return /^https?:\/\/(t\.me|telegram\.me)\//i.test(url);
+  }
+}
+function openItemLink(url) {
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (isTelegramLink(url) && tg && typeof tg.openTelegramLink === "function") {
+    tg.openTelegramLink(url);
+    return;
+  }
+  const opened = window.open(url, "_blank", "noopener");
+  if (!opened && tg && typeof tg.openLink === "function") tg.openLink(url);
+}
+function compressImage(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("读不到这张图片"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 1280;
+        const scale = Math.min(1, max / Math.max(img.width || 1, img.height || 1));
+        const width = Math.max(1, Math.round((img.width || 1) * scale));
+        const height = Math.max(1, Math.round((img.height || 1) * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.78);
+        const base64 = (dataUrl.split(",")[1] || "").replace(/\s/g, "");
+        if (!base64) { reject(new Error("这张图片打不开")); return; }
+        const stem = String(file.name || "handover").replace(/\.[^.]+$/, "").replace(/[^\w.\-]+/g, "_").slice(0, 40) || "handover";
+        resolve({ dataUrl: dataUrl, base64: base64, mime: "image/jpeg", name: stem + ".jpg" });
+      };
+      img.onerror = () => reject(new Error("这张图片打不开"));
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
+}
 function isAllSite(site) {
   const value = String(site || "").trim();
   const upper = value.toUpperCase();
-  return !value || upper === "ALL" || value === "全部" || value === "全部站点";
+  return !value || upper === "ALL" || value === "全部" || value === "全部站点" || value === "全站点";
 }
-function formatStamp(iso) {
-  const text = String(iso || "").trim();
-  const wall = text.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
-  if (wall && !/[zZ]$/.test(text) && !/[+-]\d{2}:?\d{2}$/.test(text)) {
-    return Number(wall[2]) + "月" + Number(wall[3]) + "日 " + wall[4] + ":" + wall[5];
-  }
-  const date = new Date(text);
-  if (Number.isNaN(date.getTime())) return "";
+function klParts(date) {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Kuala_Lumpur",
+    year: "numeric",
     month: "numeric",
     day: "numeric",
     hour: "2-digit",
@@ -437,13 +890,45 @@ function formatStamp(iso) {
     hourCycle: "h23"
   }).formatToParts(date);
   const get = (type) => (parts.find((part) => part.type === type) || {}).value || "";
-  return Number(get("month")) + "月" + Number(get("day")) + "日 " + get("hour") + ":" + get("minute");
+  return { y: get("year"), m: String(Number(get("month"))), d: String(Number(get("day"))), hm: get("hour") + ":" + get("minute") };
+}
+function formatStamp(iso) {
+  const text = String(iso || "").trim();
+  const wall = text.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  let y, m, d, hm;
+  if (wall && !/[zZ]$/.test(text) && !/[+-]\d{2}:?\d{2}$/.test(text)) {
+    y = wall[1];
+    m = String(Number(wall[2]));
+    d = String(Number(wall[3]));
+    hm = wall[4] + ":" + wall[5];
+  } else {
+    const date = new Date(text);
+    if (Number.isNaN(date.getTime())) return "";
+    const part = klParts(date);
+    y = part.y; m = part.m; d = part.d; hm = part.hm;
+  }
+  const now = klParts(new Date());
+  if (y === now.y && m === now.m && d === now.d) return hm;
+  return m + "月" + d + "日 " + hm;
 }
 function currentShift() {
   const hour = Number(new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Kuala_Lumpur", hour: "2-digit", hourCycle: "h23"
   }).format(new Date()));
   return hour >= 14 ? "晚班" : "早班";
+}
+function colorIndex(name) {
+  const list = store.settings.staff;
+  const at = list.indexOf(name);
+  if (at >= 0) return at % 3;
+  let hash = 0;
+  const text = String(name || "");
+  for (let i = 0; i < text.length; i++) hash = (hash + text.charCodeAt(i)) % 3;
+  return hash;
+}
+function initial(name) {
+  const text = String(name || "").trim();
+  return text ? text.slice(0, 1).toUpperCase() : "·";
 }
 function enqueue(fn) {
   const next = queue.then(fn, fn);
@@ -465,23 +950,16 @@ function haptic(kind) {
     else if (feedback.impactOccurred) feedback.impactOccurred("light");
   } catch (err) {}
 }
-function tick() {
-  const el = document.getElementById("clock");
-  if (!el) return;
-  el.textContent = new Intl.DateTimeFormat("zh-CN", {
-    timeZone: "Asia/Kuala_Lumpur", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
-  }).format(new Date());
-}
 
 function seedDemo() {
   const ago = (hours) => new Date(Date.now() - hours * 3600000).toISOString();
   return {
     settings: { staff: DEMO_STAFF.slice(), sites: DEMO_SITES.slice(), spreadsheetUrl: "" },
     items: [
-      { id: "seed-reminder", created_at: ago(2), type: "reminder", site: "", shift: "", author: "主管", content: "晚班开工先核对未完成事项。有一笔待确认，处理前先在群里 @ 主管。", pinned: true, status: "open", read_by: ["Sam"], resolved_by: "" },
-      { id: "seed-notice", created_at: ago(5), type: "notice", site: "", shift: "", author: "主管", content: "大群今晚起统一用新话术回复「到账查询」，不要私自发截图。", pinned: true, status: "open", read_by: [], resolved_by: "" },
-      { id: "seed-handover", created_at: ago(8), type: "handover", site: "Site A", shift: "晚班", author: "Alex", content: "会员充值截图已转财务，晚班只需跟进到账回执。", pinned: false, status: "open", read_by: ["Alex"], resolved_by: "" },
-      { id: "seed-archived", created_at: ago(30), type: "handover", site: "Site B", shift: "早班", author: "Jamie", content: "昨日活动图已发完，没有遗留客诉。", pinned: false, status: "resolved", read_by: ["Jamie", "Sam"], resolved_by: "Jamie" }
+      { id: "seed-reminder", created_at: ago(2), type: "reminder", site: "", shift: "", author: "主管", content: "开工先核对未完成事项。有一笔待确认，处理前先在群里 @ 主管。", pinned: true, status: "open", read_by: ["Sam"], resolved_by: "" },
+      { id: "seed-notice", created_at: ago(5), type: "notice", site: "Site A", shift: "", author: "主管", content: "今晚起统一用新话术回复到账查询，不要私自发截图。", pinned: true, status: "open", read_by: ["Alex"], resolved_by: "" },
+      { id: "seed-handover", created_at: ago(8), type: "handover", site: "Site A", shift: "早班", author: "Sam", content: "会员充值截图已转财务，下一班只需跟进到账回执。", pinned: false, status: "open", read_by: ["Sam"], resolved_by: "", link: "https://example.com/note", image_url: "" },
+      { id: "seed-archived", created_at: ago(30), type: "handover", site: "Site B", shift: "早班", author: "Jamie", content: "昨日活动图已发完，没有遗留客诉。", pinned: false, status: "resolved", read_by: ["Jamie", "Sam", "Alex"], resolved_by: "Jamie", link: "https://t.me/example", image_url: "" }
     ]
   };
 }
@@ -510,7 +988,10 @@ function normalizeItem(raw) {
     pinned: raw.pinned === true || String(raw.pinned).toLowerCase() === "true" || raw.pinned === 1 || raw.pinned === "1",
     status: raw.status === "resolved" ? "resolved" : "open",
     read_by: unique(read.map((name) => String(name).trim()).filter(Boolean)),
-    resolved_by: String(raw.resolved_by || "").trim()
+    resolved_by: String(raw.resolved_by || "").trim(),
+    link: String(raw.link || "").trim(),
+    image_url: String(raw.image_url || "").trim(),
+    uploading: raw.uploading === true
   };
 }
 function normalizeSettings(raw) {
@@ -521,10 +1002,51 @@ function normalizeSettings(raw) {
     spreadsheetUrl: typeof settings.spreadsheetUrl === "string" ? settings.spreadsheetUrl : ""
   };
 }
+function desireOf(item) {
+  return {
+    status: item.status,
+    resolved_by: item.resolved_by,
+    read_by: item.read_by.slice(),
+    pinned: item.pinned
+  };
+}
+function applyDesire(item, desire) {
+  item.status = desire.status;
+  item.resolved_by = desire.resolved_by;
+  item.read_by = desire.read_by.slice();
+  item.pinned = desire.pinned;
+}
+function replayPending() {
+  pending.forEach((entry) => {
+    const item = store.items.find((row) => row.id === entry.id);
+    if (item) applyDesire(item, entry.desire);
+  });
+}
+function dropPending(entry) {
+  const at = pending.indexOf(entry);
+  if (at >= 0) pending.splice(at, 1);
+}
+function dropUpload(id) {
+  uploads = uploads.filter((item) => item.id !== id);
+}
+function mergeItem(raw) {
+  if (!raw || !raw.id) return;
+  const current = store.items.find((row) => row.id === raw.id) || {};
+  const next = normalizeItem(Object.assign({}, current, raw));
+  const at = store.items.findIndex((row) => row.id === next.id);
+  if (at >= 0) store.items[at] = next;
+  else store.items.unshift(next);
+}
 function adopt(data) {
+  const flying = uploads.slice();
   store.settings = normalizeSettings(data && data.settings);
   store.items = (Array.isArray(data && data.items) ? data.items : []).map(normalizeItem).filter((item) => item.id && TYPES.includes(item.type));
+  flying.forEach((item) => {
+    if (!store.items.some((row) => row.id === item.id)) store.items.unshift(item);
+  });
   if (state.site !== "全部" && !store.settings.sites.includes(state.site)) state.site = "全部";
+  state.hydrated = true;
+  replayPending();
 }
 function reduce(data, body) {
   const action = body.action;
@@ -538,7 +1060,7 @@ function reduce(data, body) {
     if (!content) return { ok: false, error: "请填写内容" };
     if (content.length > 1000) return { ok: false, error: "内容太长" };
     let site = String(body.site || "").trim();
-    if (site === "全部" || site === "全部站点") site = "ALL";
+    if (site === "全部" || site === "全部站点" || site === "全站点") site = "ALL";
     if (site && site !== "ALL" && !data.settings.sites.includes(site)) return { ok: false, error: "站点不正确" };
     let shift = "";
     let author = String(body.author || "").trim();
@@ -549,6 +1071,13 @@ function reduce(data, body) {
       if (!author || !data.settings.staff.includes(author)) return { ok: false, error: "请选择客服" };
     } else if (!author) author = "主管";
     if (author.length > 40) return { ok: false, error: "名字不正确" };
+    const link = type === "handover" ? cleanLink(body.link) : "";
+    if (type === "handover" && body.link && String(body.link).trim() && link === null) return { ok: false, error: "链接不正确" };
+    let imageUrl = "";
+    if (type === "handover" && body.image_base64) {
+      const base64 = String(body.image_base64).replace(/^data:image\/\w+;base64,/, "").replace(/\s/g, "");
+      if (base64) imageUrl = "data:image/jpeg;base64," + base64;
+    }
     items.unshift({
       id: uid(),
       created_at: new Date().toISOString(),
@@ -556,7 +1085,9 @@ function reduce(data, body) {
       pinned: type === "reminder" ? true : type === "notice" ? Boolean(body.pinned) : false,
       status: "open",
       read_by: data.settings.staff.includes(author) ? [author] : [],
-      resolved_by: ""
+      resolved_by: "",
+      link: link || "",
+      image_url: imageUrl
     });
     return { ok: true };
   }
@@ -598,9 +1129,9 @@ function reduce(data, body) {
   return { ok: false, error: "未知操作" };
 }
 
-async function fetchTimeout(url, options) {
+async function fetchTimeout(url, options, ms) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 12000);
+  const timer = setTimeout(() => ctrl.abort(), ms || 12000);
   try {
     return await fetch(url, Object.assign({}, options, { signal: ctrl.signal }));
   } catch (err) {
@@ -625,6 +1156,7 @@ async function fetchAll() {
   const data = await readJson(res);
   if (!data.ok) throw new Error(data.error || "读取失败");
   adopt(data);
+  persistCache();
 }
 async function apiPost(payload) {
   const res = await fetchTimeout(state.apiUrl, {
@@ -632,7 +1164,7 @@ async function apiPost(payload) {
     cache: "no-store",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     body: JSON.stringify(payload)
-  });
+  }, payload && payload.image_base64 ? 25000 : 12000);
   return readJson(res);
 }
 function commit(payload) {
@@ -644,19 +1176,67 @@ function commit(payload) {
       return result;
     }
     const result = await apiPost(payload);
-    if (!result.ok) throw new Error(result.error || "操作失败");
-    if (result.items && result.settings) adopt(result);
-    else if (payload.action !== "verify_pin") await fetchAll();
+    if (!result.ok || (payload.action === "verify_pin" && result.valid === false)) {
+      throw new Error(result.error || (payload.action === "verify_pin" ? "PIN 不正确" : "操作失败"));
+    }
+    if (result.items && result.settings) {
+      adopt(result);
+      persistCache();
+    } else if (result.item) {
+      mergeItem(result.item);
+      persistCache();
+    } else if (payload.action !== "verify_pin") await fetchAll();
     return result;
+  });
+}
+function optimisticCommit(id, mutate, payload) {
+  const item = store.items.find((row) => row.id === id);
+  if (!item) return;
+  const before = desireOf(item);
+  mutate(item);
+  const entry = { id: id, before: before, desire: desireOf(item) };
+  pending.push(entry);
+  if (state.demo) saveDemo();
+  else persistCache();
+  render();
+  haptic("light");
+  enqueue(async () => {
+    try {
+      if (state.demo) {
+        dropPending(entry);
+        return;
+      }
+      const result = await apiPost(payload);
+        if (!result.ok) throw new Error(result.error || "操作失败");
+        dropPending(entry);
+        if (result.items && result.settings) adopt(result);
+        else if (result.item) mergeItem(result.item);
+        else await fetchAll();
+        persistCache();
+        render();
+    } catch (err) {
+      dropPending(entry);
+      const current = store.items.find((row) => row.id === id);
+      const newer = pending.some((row) => row.id === id);
+      if (current && !newer) applyDesire(current, before);
+      else replayPending();
+      if (state.demo) saveDemo();
+      else persistCache();
+      render();
+      toast(err.message || "没有保存，已还原");
+      haptic("err");
+    }
   });
 }
 function reload(options) {
   const keep = Boolean(options && options.keep && store.items.length);
   const silent = Boolean(options && options.silent);
   return enqueue(async () => {
-    if (!keep) state.loading = true;
+    if (!keep) {
+      state.loading = true;
+      state.error = "";
+    }
     state.refreshing = true;
-    if (!keep) state.error = "";
     render();
     try {
       if (!state.apiUrl) {
@@ -671,7 +1251,10 @@ function reload(options) {
     } catch (err) {
       const message = err.message || "读取失败";
       if (keep) { if (!silent) toast(message); }
-      else { state.error = message; store.items = []; }
+      else {
+        state.error = message;
+        store.items = [];
+      }
     } finally {
       state.loading = false;
       state.refreshing = false;
@@ -679,18 +1262,65 @@ function reload(options) {
     }
   });
 }
+function showCachedOrSkeleton() {
+  if (!state.apiUrl) {
+    state.demo = true;
+    adopt(loadDemo());
+    state.loading = false;
+    state.refreshing = false;
+    state.error = "";
+    render();
+    return "demo";
+  }
+  const cached = readCache(state.apiUrl);
+  if (cached) {
+    const started = performance.now();
+    state.demo = false;
+    adopt(cached);
+    state.loading = false;
+    state.error = "";
+    state.refreshing = true;
+    render();
+    window.__hydrateMs = performance.now() - started;
+    return "cached";
+  }
+  state.demo = false;
+  state.hydrated = false;
+  store.items = [];
+  state.loading = true;
+  state.refreshing = true;
+  state.error = "";
+  render();
+  return "empty";
+}
 
 function matchesSite(item) {
   if (state.site === "全部") return true;
   if (isAllSite(item.site)) return true;
   return item.site === state.site;
 }
+function matchesQuery(item) {
+  if (state.view !== "archived") return true;
+  const query = String(state.archiveQuery || "").trim().toLowerCase();
+  if (!query) return true;
+  const siteLabel = isAllSite(item.site) ? "全站点" : item.site;
+  const blob = [item.content, item.author, item.site, siteLabel, item.created_at, formatStamp(item.created_at), item.resolved_by, item.link]
+    .map((part) => String(part || "").toLowerCase())
+    .join("\n");
+  return blob.indexOf(query) >= 0;
+}
 function visibleItems() {
-  return store.items.filter((item) => ((state.view === "archived") !== (item.status === "resolved")) ? false : matchesSite(item));
+  return store.items.filter((item) => {
+    if (!matchesSite(item)) return false;
+    if (state.view === "archived") return item.status === "resolved" && matchesQuery(item);
+    if (item.status === "resolved") return false;
+    if (state.view === "unread") return Boolean(state.me) && !item.read_by.includes(state.me);
+    return true;
+  });
 }
 function unreadItems() {
   if (!state.me) return [];
-  return store.items.filter((item) => item.status !== "resolved" && !item.read_by.includes(state.me));
+  return store.items.filter((item) => item.status !== "resolved" && !item.read_by.includes(state.me) && matchesSite(item));
 }
 function grouped(list) {
   const buckets = { reminder: [], notice: [], handover: [] };
@@ -699,6 +1329,10 @@ function grouped(list) {
     buckets[type].sort((a, b) => (a.pinned !== b.pinned ? (a.pinned ? -1 : 1) : String(b.created_at).localeCompare(String(a.created_at))));
   });
   return buckets;
+}
+function ordered(list) {
+  const buckets = grouped(list);
+  return TYPES.reduce((all, type) => all.concat(buckets[type]), []);
 }
 function namesFor(item) {
   const names = store.settings.staff.slice();
@@ -710,103 +1344,168 @@ function meOptions() {
   if (state.me && !names.includes(state.me)) names.unshift(state.me);
   return names;
 }
+function kindOf(item) {
+  if (item.type === "reminder") return { icon: "📌", label: "置顶提醒" };
+  if (item.type === "notice") return { icon: "📣", label: "大群通知" };
+  if (item.shift === "早班" || item.shift === "晚班") return { icon: "📝", label: item.shift + "交接" };
+  return { icon: "📝", label: "交接" };
+}
+function actionFor(item) {
+  if (item.status === "resolved") return { action: "resolve", label: "已处理", cls: "done", testid: "resolve" };
+  if (!state.me || !item.read_by.includes(state.me)) return { action: "mark-me", label: "已读", cls: "go", testid: "mark-me" };
+  if (item.type === "handover" || state.admin) return { action: "resolve", label: "已处理", cls: "done", testid: "resolve" };
+  return null;
+}
 
+function paint(id, html) {
+  if (painted[id] === html) return;
+  painted[id] = html;
+  document.getElementById(id).innerHTML = html;
+}
 function render() {
-  document.body.classList.toggle("is-admin", state.admin);
+  const search = document.activeElement && document.activeElement.id === "archive-search" ? document.activeElement : null;
+  const selStart = search ? search.selectionStart : null;
+  const selEnd = search ? search.selectionEnd : null;
+  document.body.classList.toggle("modal-open", state.modalOpen);
   document.body.dataset.demo = state.demo ? "1" : "0";
   document.body.dataset.admin = state.admin ? "1" : "0";
-  document.getElementById("header").innerHTML = headerHtml();
-  document.getElementById("controls").innerHTML = controlsHtml();
-  document.getElementById("banner").innerHTML = state.demo ? bannerHtml() : "";
-  document.getElementById("feed").innerHTML = feedHtml();
-  document.getElementById("feed").setAttribute("aria-busy", state.loading ? "true" : "false");
-  document.getElementById("dock").innerHTML = dockHtml();
-  tick();
+  document.body.dataset.loading = state.loading ? "1" : "0";
+  document.body.dataset.refreshing = state.refreshing ? "1" : "0";
+  document.body.dataset.hydrated = state.hydrated ? "1" : "0";
+  paint("header", headerHtml());
+  paint("feed", feedHtml());
+  const feed = document.getElementById("feed");
+  feed.setAttribute("aria-busy", state.loading ? "true" : "false");
+  if (search) {
+    const next = document.getElementById("archive-search");
+    if (next) {
+      next.focus();
+      if (selStart != null) next.setSelectionRange(selStart, selEnd);
+    }
+  }
+}
+function chevron() {
+  return '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="#8E8E93" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+}
+function refreshIcon() {
+  if (state.refreshing) return '<i class="dotspin" data-testid="refresh-spin" aria-hidden="true"></i>';
+  return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>';
+}
+function lockIcon() {
+  if (state.admin) return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.2-2.4"/></svg>';
+  return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 }
 function headerHtml() {
   const unread = unreadItems();
-  const hidden = unread.filter((item) => !matchesSite(item)).length;
-  let banner;
-  if (!state.me) banner = '<div class="unread idle" data-testid="unread-banner"><p class="unread-line">选择你的名字，查看未读交接</p></div>';
-  else if (!unread.length) banner = '<div class="unread ok" data-testid="unread-banner"><p class="unread-line"><strong data-testid="unread-count">0</strong> 全部已读，可以开工</p></div>';
-  else banner = '<div class="unread hot" data-testid="unread-banner"><p class="unread-line">你有 <strong data-testid="unread-count">' + unread.length + '</strong> 条未读交接/提醒</p>' + (hidden ? '<p class="unread-more">还有 ' + hidden + ' 条在其他站点</p>' : "") + "</div>";
-  return '<div class="title-row"><div class="title-copy"><p class="kicker">' + esc(store.settings.sites.join(" · ")) + '</p><h1>开工必看交接板</h1><p class="clock">吉隆坡 <time id="clock"></time></p></div><div class="title-actions"><button type="button" class="icon' + (state.refreshing ? " spin" : "") + '" data-action="refresh" data-testid="refresh" aria-label="刷新">↻</button><button type="button" class="lock" data-action="admin" data-testid="admin-lock" data-admin="' + (state.admin ? "1" : "0") + '">' + (state.admin ? "🔓 主管" : "🔐 主管") + "</button></div></div>" + banner;
+  const badge = state.me && unread.length
+    ? '<span class="badge-unread" data-testid="unread-badge"><i></i><span data-testid="unread-count">' + unread.length + '</span> 条未读</span>'
+    : "";
+  return '<div class="top"><h1>CS 交接板</h1><div class="tools">' + badge + whoHtml() + '<button type="button" class="icon-btn" data-action="refresh" data-testid="refresh" aria-label="刷新" aria-busy="' + (state.refreshing ? "true" : "false") + '">' + refreshIcon() + '</button><button type="button" class="icon-btn lock" data-action="admin" data-testid="admin-lock" data-admin="' + (state.admin ? "1" : "0") + '" aria-label="' + (state.admin ? "主管菜单" : "主管") + '">' + lockIcon() + "</button></div></div>" + segmentHtml() + chipsHtml() + searchHtml();
 }
-function controlsHtml() {
-  const people = meOptions().map((name) => '<button type="button" data-action="pick-me" data-staff="' + esc(name) + '" data-testid="me-' + esc(name) + '" aria-pressed="' + (state.me === name ? "true" : "false") + '">' + esc(name) + "</button>").join("");
-  const sites = ['<button type="button" data-action="pick-site" data-site="全部" data-testid="site-filter-all" aria-pressed="' + (state.site === "全部" ? "true" : "false") + '">全部</button>']
-    .concat(store.settings.sites.map((site) => '<button type="button" data-action="pick-site" data-site="' + esc(site) + '" data-testid="site-filter-' + esc(site) + '" aria-pressed="' + (state.site === site ? "true" : "false") + '">' + esc(site) + "</button>")).join("");
-  return '<div class="me"><span>我是</span>' + people + '</div><div class="scroller">' + sites + '</div><div class="segment" role="group" aria-label="查看范围"><button type="button" data-action="pick-view" data-view="open" data-testid="view-open" aria-pressed="' + (state.view === "open" ? "true" : "false") + '">进行中</button><button type="button" data-action="pick-view" data-view="archived" data-testid="view-archived" aria-pressed="' + (state.view === "archived" ? "true" : "false") + '">已归档</button></div>';
+function searchHtml() {
+  if (state.view !== "archived") return "";
+  const query = state.archiveQuery || "";
+  return '<div class="archive-search"><input id="archive-search" data-testid="archive-search" type="search" enterkeyhint="search" autocomplete="off" placeholder="🔍 搜索历史记录（内容、作者、日期）..." value="' + esc(query) + '"><button type="button" class="search-clear" data-action="clear-search" data-testid="archive-clear" aria-label="清除搜索"' + (query ? "" : " hidden") + ">×</button></div>";
 }
-function bannerHtml() {
-  return '<div class="demo" data-testid="demo-banner"><p data-testid="demo-text">演示模式 · 绑定表格后即可全员实时同步</p><button type="button" data-action="bind" data-testid="bind-api">绑定</button></div>';
+function whoHtml() {
+  const name = state.me;
+  const menu = state.meMenu
+    ? '<div class="who-menu" role="listbox">' + meOptions().map((staff) => '<button type="button" data-action="pick-me" data-staff="' + esc(staff) + '" data-testid="me-' + esc(staff) + '" aria-pressed="' + (state.me === staff ? "true" : "false") + '"><span class="av c' + colorIndex(staff) + '">' + esc(initial(staff)) + "</span>" + esc(staff) + "</button>").join("") + "</div>"
+    : "";
+  const face = name
+    ? '<span class="av c' + colorIndex(name) + '">' + esc(initial(name)) + "</span>"
+    : '<span class="av placeholder"></span>';
+  return '<div class="who"><button type="button" class="who-btn" data-action="toggle-me" data-testid="identity" aria-haspopup="listbox" aria-expanded="' + (state.meMenu ? "true" : "false") + '">' + face + '<span class="who-name">' + esc(name || "选择") + "</span>" + chevron() + "</button>" + menu + "</div>";
+}
+function segmentHtml() {
+  const unread = unreadItems().length;
+  const count = unread ? '<span class="seg-count" data-testid="unread-tab-count">' + unread + "</span>" : "";
+  const btn = (view, label, testid, extra) => '<button type="button" data-action="pick-view" data-view="' + view + '" data-testid="' + testid + '" aria-pressed="' + (state.view === view ? "true" : "false") + '">' + label + (extra || "") + "</button>";
+  return '<div class="segment" role="group" aria-label="查看范围">' + btn("all", "全部", "view-all") + btn("unread", "未读", "view-unread", count) + btn("archived", "已归档", "view-archived") + "</div>";
+}
+function chipsHtml() {
+  if (!state.hydrated) {
+    return '<div class="scroller" aria-hidden="true"><span class="sk c1"></span><span class="sk c2"></span><span class="sk c3"></span></div>';
+  }
+  const all = '<button type="button" data-action="pick-site" data-site="全部" data-testid="site-filter-all" aria-pressed="' + (state.site === "全部" ? "true" : "false") + '">全部</button>';
+  const sites = store.settings.sites.map((site) => '<button type="button" data-action="pick-site" data-site="' + esc(site) + '" data-testid="site-filter-' + esc(site) + '" aria-pressed="' + (state.site === site ? "true" : "false") + '">' + esc(site) + "</button>").join("");
+  return '<div class="scroller" role="group" aria-label="站点">' + all + sites + "</div>";
 }
 function feedHtml() {
-  if (state.loading && !store.items.length) {
-    return [0, 1, 2].map(() => '<article class="card skeleton" data-testid="skeleton"><div class="sk sm"></div><div class="sk"></div><div class="sk lg"></div></article>').join("");
-  }
+  if (state.loading && !store.items.length) return skeletonHtml();
   if (state.error && !store.items.length) {
-    return '<div class="empty" data-testid="error"><strong>暂时读不到交接板</strong><p>' + esc(state.error) + '</p><button type="button" class="act solid" data-action="refresh" data-testid="retry">重试</button> <button type="button" class="act" data-action="open-settings">检查连接</button></div>';
+    return '<div class="empty-state" data-testid="error"><strong>暂时读不到交接板</strong><p>' + esc(state.error) + '</p><button type="button" class="act-btn go" data-action="refresh" data-testid="retry">重试</button> <button type="button" class="text-btn" data-action="open-settings">检查连接</button></div>';
   }
-  const buckets = grouped(visibleItems());
-  const unreadIds = new Set(unreadItems().map((item) => item.id));
-  const html = TYPES.map((type) => sectionHtml(type, buckets[type], unreadIds)).join("");
-  if (!html) {
-    const where = state.site === "全部" ? "" : state.site + " ";
-    const title = state.view === "archived" ? "归档是空的" : where + "没有进行中的事项";
-    const copy = state.view === "archived" ? "处理过的交接、提醒和通知会出现在这里。" : "下一班要看的内容，会按提醒、通知、交接排在这里。";
-    return '<div class="empty" data-testid="empty"><strong>' + esc(title) + "</strong><p>" + copy + "</p></div>" + footHtml();
+  const list = ordered(visibleItems());
+  if (!list.length) {
+    let title = "没有进行中的事项";
+    let copy = "下一班要看的内容，会排在这里。";
+    if (state.view === "archived" && String(state.archiveQuery || "").trim()) {
+      title = "没找到匹配的归档记录";
+      copy = "";
+    } else if (state.view === "archived") {
+      title = "归档是空的";
+      copy = "处理过的交接、提醒和通知会出现在这里。";
+    } else if (state.view === "unread" && !state.me) {
+      title = "先选择你的名字";
+      copy = "选好之后，这里只留下还没读的交接。";
+    } else if (state.view === "unread") {
+      title = "没有未读";
+      copy = "当前筛选下的交接都读过了。";
+    } else if (state.site !== "全部") {
+      title = "这个站点没有进行中的事项";
+    }
+    return '<div class="empty-state" data-testid="empty"><strong>' + esc(title) + "</strong>" + (copy ? "<p>" + copy + "</p>" : "") + "</div>" + footHtml();
   }
-  return html + footHtml();
+  return list.map(cardHtml).join("") + footHtml();
 }
-function sectionHtml(type, list, unreadIds) {
-  if (!list.length) return "";
-  const meta = SECTION[type];
-  const dot = list.some((item) => unreadIds.has(item.id)) ? '<i class="dot" aria-hidden="true"></i>' : "";
-  return '<section class="section" data-testid="section-' + type + '"><h2>' + meta.emoji + " " + meta.title + ' <span class="count">' + list.length + "</span>" + dot + "</h2>" + list.map(cardHtml).join("") + "</section>";
+function skeletonHtml() {
+  const card = '<article class="card skel" data-testid="skeleton"><div class="card-head"><span class="sk k"></span><span class="sk s"></span></div><span class="sk line w90"></span><span class="sk line w60"></span><div class="card-foot"><span class="sk pill"></span><span class="sk pill"></span><span class="sk btn"></span></div></article>';
+  return card + card + card;
 }
 function cardHtml(item) {
-  const badge = item.type === "reminder" ? "主管提醒" : item.type === "notice" ? "重要通知" : "交接";
-  const site = isAllSite(item.site) ? '<span class="chip">全部站点</span>' : '<span class="chip">' + esc(item.site) + "</span>";
-  const shift = item.shift ? '<span class="chip">' + esc(item.shift) + "</span>" : "";
-  const done = item.status === "resolved" ? '<span class="badge done">已处理' + (item.resolved_by ? " · " + esc(item.resolved_by) : "") + "</span>" : "";
-  return '<article class="card ' + item.type + (item.pinned ? " is-pinned" : "") + (state.flashId === item.id ? " flash" : "") + '" data-testid="item" data-type="' + esc(item.type) + '" data-id="' + esc(item.id) + '" data-site="' + esc(item.site) + '" data-status="' + item.status + '" data-pinned="' + (item.pinned ? "1" : "0") + '">'
-    + '<div class="card-top"><span class="badge kind">' + badge + "</span>" + (item.pinned ? '<span class="badge pin">置顶</span>' : "") + done + "</div>"
-    + '<div class="meta">' + site + shift + '<span class="who">' + esc(item.author || "未署名") + "</span><time>" + esc(formatStamp(item.created_at)) + "</time></div>"
-    + '<p class="content">' + esc(item.content) + "</p>" + readsHtml(item) + actionsHtml(item) + "</article>";
+  const kind = kindOf(item);
+  const tone = item.type === "notice" ? "notice" : item.type === "handover" ? "handover" : "reminder";
+  const site = isAllSite(item.site) ? "全站点" : item.site;
+  const when = formatStamp(item.created_at);
+  const meta = " · " + (item.author || "未署名") + (when ? " · " + when : "");
+  const act = actionFor(item);
+  const actHtml = act ? '<button type="button" class="act-btn ' + act.cls + '" data-action="' + act.action + '" data-id="' + esc(item.id) + '" data-testid="' + act.testid + '">' + act.label + "</button>" : "";
+  const admin = state.admin
+    ? '<div class="admin-line"><button type="button" data-action="pin" data-id="' + esc(item.id) + '" data-testid="pin-toggle">' + (item.pinned ? "取消置顶" : "置顶") + '</button><button type="button" class="danger" data-action="delete" data-id="' + esc(item.id) + '" data-testid="delete">删除</button></div>'
+    : "";
+  return '<article class="card ' + item.type + (state.flashId === item.id ? " flash" : "") + '" data-testid="item" data-type="' + esc(item.type) + '" data-id="' + esc(item.id) + '" data-site="' + esc(item.site) + '" data-status="' + item.status + '" data-pinned="' + (item.pinned ? "1" : "0") + '">'
+    + '<div class="card-head"><div class="card-lead"><span class="kind"><span class="emoji" aria-hidden="true">' + kind.icon + "</span>" + esc(kind.label) + '</span><span class="meta">' + esc(meta) + "</span></div>"
+    + '<span class="site-pill ' + tone + '">' + esc(site) + "</span></div>"
+    + '<p class="content">' + esc(item.content) + "</p>"
+    + extrasHtml(item)
+    + '<div class="card-foot">' + readsHtml(item) + actHtml + "</div>" + admin + "</article>";
+}
+function extrasHtml(item) {
+  if (item.type !== "handover") return "";
+  let html = "";
+  if (item.link) {
+    const label = isTelegramLink(item.link) ? "查看原消息" : "打开链接";
+    html += '<button type="button" class="link-pill" data-action="open-link" data-url="' + esc(item.link) + '" data-testid="item-link">🔗 ' + label + "</button>";
+  }
+  if (item.image_url) {
+    html += '<div class="shot-wrap"><button type="button" class="shot-btn" data-action="zoom" data-id="' + esc(item.id) + '" data-testid="item-image" aria-label="查看图片"><img class="shot" alt="" src="' + esc(item.image_url) + '"></button>' + (item.uploading ? '<span class="uploading" data-testid="uploading">上传中</span>' : "") + "</div>";
+  }
+  return html;
 }
 function readsHtml(item) {
-  const pills = namesFor(item).map((name) => {
+  return '<div class="receipts">' + namesFor(item).map((name) => {
     const on = item.read_by.includes(name);
-    return '<button type="button" class="readpill' + (on ? " on" : "") + '" data-action="read" data-id="' + esc(item.id) + '" data-staff="' + esc(name) + '" data-testid="read-pill" data-read="' + (on ? "1" : "0") + '" aria-pressed="' + (on ? "true" : "false") + '" aria-label="' + esc(name + (on ? " 已读" : " 未读")) + '"><span class="nm">' + esc(name) + '</span><span class="st">' + (on ? "✓ 已读" : "未读") + "</span></button>";
-  }).join("");
-  const mine = state.me && item.status !== "resolved"
-    ? '<button type="button" class="mine' + (item.read_by.includes(state.me) ? " on" : "") + '" data-action="mark-me" data-id="' + esc(item.id) + '" data-testid="mark-me">' + (item.read_by.includes(state.me) ? "取消我的已读" : "✓ 我已读") + "</button>"
-    : "";
-  return '<div class="reads"><p class="reads-label">开工已读</p><div class="readrow">' + pills + "</div>" + mine + "</div>";
-}
-function actionsHtml(item) {
-  const bits = [];
-  if (item.type === "handover" || state.admin) {
-    bits.push('<button type="button" class="act' + (item.status === "resolved" ? "" : " solid") + '" data-action="resolve" data-id="' + esc(item.id) + '" data-testid="resolve">' + (item.status === "resolved" ? "恢复进行中" : "标为已处理") + "</button>");
-  }
-  if (state.admin) {
-    bits.push('<button type="button" class="act" data-action="pin" data-id="' + esc(item.id) + '" data-testid="pin-toggle">' + (item.pinned ? "取消置顶" : "置顶") + "</button>");
-    bits.push('<button type="button" class="act danger" data-action="delete" data-id="' + esc(item.id) + '" data-testid="delete">删除</button>');
-  }
-  return bits.length ? '<div class="actions">' + bits.join("") + "</div>" : "";
+    return '<button type="button" class="receipt ' + (on ? "on" : "off") + " c" + colorIndex(name) + '" data-action="read" data-id="' + esc(item.id) + '" data-staff="' + esc(name) + '" data-testid="read-pill" data-read="' + (on ? "1" : "0") + '" aria-pressed="' + (on ? "true" : "false") + '" aria-label="' + esc(name + (on ? " 已读" : " 未读")) + '"><span class="av">' + esc(initial(name)) + '</span><span class="nm">' + esc(name) + "</span>" + (on ? '<span class="ck">✓</span>' : "") + "</button>";
+  }).join("") + "</div>";
 }
 function footHtml() {
-  return '<p class="foot">交接写给下一班。提醒和通知只有主管能发。<a href="index.html">炸图排班</a></p>';
-}
-function dockHtml() {
-  const admin = state.admin
-    ? '<div class="dock-row"><button type="button" data-action="compose" data-type="reminder" data-testid="new-reminder">🔴 提醒</button><button type="button" data-action="compose" data-type="notice" data-testid="new-notice">📢 通知</button><button type="button" data-action="open-settings" data-testid="open-settings">⚙️ 设置</button><button type="button" data-action="lock" data-testid="lock-admin">锁定</button></div>'
-    : "";
-  return '<div class="dock-inner">' + admin + '<button type="button" class="primary" data-action="compose" data-type="handover" data-testid="new-handover">+ 写交接</button></div>';
+  const demo = state.demo ? '<span data-testid="demo-note">演示数据</span> · ' : "";
+  return '<p class="foot">' + demo + '交接写给下一班。<a href="index.html">炸图排班</a></p>';
 }
 
 function showModal(html, mode) {
+  state.meMenu = false;
   const modal = document.getElementById("modal");
   modal.hidden = false;
   modal.setAttribute("aria-hidden", "false");
@@ -814,6 +1513,7 @@ function showModal(html, mode) {
   state.modalOpen = true;
   document.body.classList.add("modal-open");
   modal.innerHTML = html;
+  render();
 }
 function closeModal() {
   const modal = document.getElementById("modal");
@@ -825,40 +1525,47 @@ function closeModal() {
   state.modalOpen = false;
   state.afterPin = "";
   document.body.classList.remove("modal-open");
+  render();
 }
 function choice(label, group, value, pressed) {
   return '<button type="button" data-action="draft-choice" data-group="' + group + '" data-value="' + esc(value) + '" aria-pressed="' + (pressed ? "true" : "false") + '">' + label + "</button>";
 }
 function openComposer(type) {
   if ((type === "reminder" || type === "notice") && !state.admin) { toast("只有主管可以发这个"); return; }
+  draftImage = null;
   const draft = {};
   try { Object.assign(draft, JSON.parse(lsGet(LS_DRAFT) || "{}")); } catch (err) {}
   const sites = store.settings.sites;
   const siteDefault = sites.includes(draft.site) ? draft.site : (type === "handover" ? sites[0] : "ALL");
   const shiftDefault = draft.shift === "早班" || draft.shift === "晚班" ? draft.shift : currentShift();
   const authorDefault = state.me && store.settings.staff.includes(state.me) ? state.me : store.settings.staff[0];
-  const siteButtons = (type === "handover" ? [] : [choice("全部站点", "site", "ALL", isAllSite(siteDefault))])
+  const siteButtons = (type === "handover" ? [] : [choice("全站点", "site", "ALL", isAllSite(siteDefault))])
     .concat(sites.map((site) => choice(esc(site), "site", site, site === siteDefault))).join("");
   const shiftButtons = type === "handover" ? '<div class="field"><p>班次</p><div class="choices">' + choice("早班", "shift", "早班", shiftDefault === "早班") + choice("晚班", "shift", "晚班", shiftDefault === "晚班") + "</div></div>" : "";
   const authorButtons = type === "handover" ? '<div class="field"><p>客服</p><div class="choices">' + store.settings.staff.map((name) => choice(esc(name), "author", name, name === authorDefault)).join("") + "</div></div>" : "";
   const pinToggle = type === "notice" ? '<div class="field"><div class="choices">' + choice("同时置顶", "pinned", "1", false) + "</div></div>" : "";
-  const note = type === "reminder" ? "发布后置顶在最上面，主管可以取消置顶或标为已处理。" : type === "notice" ? "同步给大群。需要置顶时再打开下面的开关。" : "下一班开工会先看这条。";
-  const title = type === "reminder" ? "🔴 主管置顶提醒" : type === "notice" ? "📢 大群重要通知" : "📝 写交接";
+  const linkField = type === "handover" ? '<div class="field"><p>相关链接（选填）</p><input id="composer-link" data-testid="composer-link" type="url" inputmode="url" placeholder="贴入群消息链接或网址，如 https://t.me/..." autocomplete="off"></div>' : "";
+  const imageField = type === "handover" ? '<div class="field"><p>附加图片（选填）</p><div class="file-row"><label class="file-btn">选择图片<input id="image-input" data-testid="image-input" type="file" accept="image/*"></label><div id="image-preview" class="thumb" hidden><img alt=""><button type="button" class="x" data-action="clear-image" data-testid="clear-image" aria-label="移除图片">×</button></div></div></div>' : "";
+  const note = type === "reminder" ? "发布后置顶在最上面。" : type === "notice" ? "同步给大群。需要置顶时再打开下面的开关。" : "下一班开工会先看这条。";
+  const title = type === "reminder" ? "主管提醒" : type === "notice" ? "大群通知" : "写交接";
   const placeholder = type === "handover" ? "写给下一班：未完成的单、要跟进的会员、需要注意的点" : type === "reminder" ? "开工必看的提醒" : "要同步给大群的安排、话术或变动";
   const modal = document.getElementById("modal");
-  showModal('<div class="sheet" data-testid="composer"><div class="handle"></div><div class="sheet-head"><div><h2 id="modal-title">' + title + '</h2><p class="sub">' + note + '</p></div><button type="button" class="x" data-action="close" aria-label="关闭">×</button></div><div class="field"><p>站点</p><div class="choices">' + siteButtons + '</div></div>' + shiftButtons + authorButtons + '<div class="field"><p>内容</p><textarea id="composer-content" data-testid="composer-content" maxlength="1000" placeholder="' + placeholder + '"></textarea><p class="count"><span id="count">0</span>/1000</p></div>' + pinToggle + '<div class="sheet-foot"><button type="button" class="primary submit" data-action="publish" data-testid="composer-submit">' + (type === "handover" ? "发布交接" : type === "reminder" ? "发布提醒" : "发布通知") + "</button></div></div>", "compose");
+  showModal('<div class="sheet" data-testid="composer"><div class="handle"></div><div class="sheet-head"><div><h2 id="modal-title">' + title + '</h2><p class="sub">' + note + '</p></div><button type="button" class="x" data-action="close" aria-label="关闭">×</button></div><div class="field"><p>站点</p><div class="choices">' + siteButtons + "</div></div>" + shiftButtons + authorButtons + '<div class="field"><p>内容</p><textarea id="composer-content" data-testid="composer-content" maxlength="1000" placeholder="' + placeholder + '"></textarea><p class="count"><span id="count">0</span>/1000</p></div>' + linkField + imageField + pinToggle + '<div class="sheet-foot"><button type="button" class="primary submit" data-action="publish" data-testid="composer-submit">' + (type === "handover" ? "发布交接" : type === "reminder" ? "发布提醒" : "发布通知") + "</button></div></div>", "compose");
   modal.dataset.type = type;
   const field = document.getElementById("composer-content");
   if (field) field.focus();
 }
 function openPin() {
   pinBuffer = "";
-  const hint = state.demo ? '<p class="hint">演示模式 PIN：8888</p>' : '<p class="hint">向表格核对 4 位 PIN</p>';
-  showModal('<div class="sheet" data-testid="pin-modal"><div class="handle"></div><div class="sheet-head"><div><h2 id="modal-title">🔐 主管</h2>' + hint + '</div><button type="button" class="x" data-action="close" aria-label="关闭">×</button></div><div id="pin-box" class="pin-box"><div id="pin-dots" class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div><input id="pin-entry" class="pin-capture" inputmode="numeric" autocomplete="off" maxlength="4" aria-label="4 位主管 PIN"></div><p id="pin-error" class="pin-error" role="status"></p><div class="pad">' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => '<button type="button" data-action="pin-key" data-key="' + n + '" data-testid="pin-key-' + n + '">' + n + "</button>").join("") + '<span></span><button type="button" data-action="pin-key" data-key="0" data-testid="pin-key-0">0</button><button type="button" class="back" data-action="pin-key" data-key="back" data-testid="pin-key-back" aria-label="删除">删除</button></div></div>', "pin");
+  const hint = state.demo ? '<p class="hint">演示模式 PIN：8888</p>' : '<p class="hint">输入 4 位主管 PIN</p>';
+  showModal('<div class="sheet" data-testid="pin-modal"><div class="handle"></div><div class="sheet-head"><div><h2 id="modal-title">主管</h2>' + hint + '</div><button type="button" class="x" data-action="close" aria-label="关闭">×</button></div><div id="pin-box" class="pin-box"><div id="pin-dots" class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div><input id="pin-entry" class="pin-capture" inputmode="numeric" autocomplete="off" maxlength="4" aria-label="4 位主管 PIN"></div><p id="pin-error" class="pin-error" data-testid="pin-error" role="alert"></p><div class="pad">' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => '<button type="button" data-action="pin-key" data-key="' + n + '" data-testid="pin-key-' + n + '">' + n + "</button>").join("") + '<span></span><button type="button" data-action="pin-key" data-key="0" data-testid="pin-key-0">0</button><button type="button" class="back" data-action="pin-key" data-key="back" data-testid="pin-key-back" aria-label="删除">删除</button></div></div>', "pin");
 }
 function openSettings() {
   const url = store.settings.spreadsheetUrl ? '<p class="hint"><a data-external href="' + esc(store.settings.spreadsheetUrl) + '" target="_blank" rel="noopener noreferrer">打开表格</a></p>' : "";
-  showModal('<div class="sheet" data-testid="settings-modal"><div class="handle"></div><div class="sheet-head"><div><h2 id="modal-title">⚙️ 后端连接设置</h2><p class="sub">' + (state.apiUrl ? "已绑定 Web App" : "当前是演示模式") + '</p></div><button type="button" class="x" data-action="close" aria-label="关闭">×</button></div><div class="field"><p>Apps Script 网络应用 URL</p><input id="api-input" data-testid="api-input" type="url" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec" value="' + esc(state.apiUrl) + '"></div><p class="hint">打开页面就会连上内置表格。粘贴别的 /exec 地址再保存，只改这台设备。留空保存会恢复默认地址。</p>' + url + '<div class="sheet-foot"><button type="button" class="primary submit" data-action="save-api" data-testid="save-api">保存并重新加载</button><button type="button" class="ghost" data-action="use-default" data-testid="use-default" style="width:100%;margin-top:8px">恢复默认地址</button><button type="button" class="ghost" data-action="use-demo" data-testid="use-demo" style="width:100%;margin-top:8px">改回演示模式</button></div></div>', "settings");
+  showModal('<div class="sheet" data-testid="settings-modal"><div class="handle"></div><div class="sheet-head"><div><h2 id="modal-title">后端连接</h2><p class="sub">' + (state.apiUrl ? "已绑定 Web App" : "当前是演示模式") + '</p></div><button type="button" class="x" data-action="close" aria-label="关闭">×</button></div><div class="field"><p>Apps Script 网络应用 URL</p><input id="api-input" data-testid="api-input" type="url" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec" value="' + esc(state.apiUrl) + '"></div><p class="hint">打开页面就会连上内置表格。粘贴别的 /exec 地址再保存，只改这台设备。留空保存会恢复默认地址。</p>' + url + '<div class="sheet-foot"><button type="button" class="primary submit" data-action="save-api" data-testid="save-api">保存并重新加载</button><button type="button" class="ghost" data-action="use-default" data-testid="use-default">恢复默认地址</button><button type="button" class="ghost" data-action="use-demo" data-testid="use-demo">改回演示模式</button></div></div>', "settings");
+}
+function openAdmin() {
+  showModal('<div class="sheet" data-testid="admin-sheet"><div class="handle"></div><div class="sheet-head"><div><h2 id="modal-title">主管</h2><p class="sub">提醒、通知和连接</p></div><button type="button" class="x" data-action="close" aria-label="关闭">×</button></div><div class="menu-list"><button type="button" data-action="compose" data-type="reminder" data-testid="new-reminder">📌 主管提醒</button><button type="button" data-action="compose" data-type="notice" data-testid="new-notice">📣 大群通知</button><button type="button" data-action="open-settings" data-testid="open-settings">后端连接</button><button type="button" data-action="lock" data-testid="lock-admin">锁定</button></div></div>', "admin");
 }
 function openConfirm(id) {
   showModal('<div class="sheet" data-testid="confirm-modal"><div class="handle"></div><h2 id="modal-title">删除这条？</h2><p class="sub">删除后不能恢复。</p><div class="confirm-row"><button type="button" class="ghost" data-action="close">取消</button><button type="button" class="danger-solid" data-action="confirm-delete" data-id="' + esc(id) + '" data-testid="confirm-delete">删除</button></div></div>', "confirm");
@@ -871,6 +1578,8 @@ function setPinBuffer(next) {
   if (dots) dots.innerHTML = [0, 1, 2, 3].map((index) => '<i class="' + (index < pinBuffer.length ? "on" : "") + '"></i>').join("");
   const input = document.getElementById("pin-entry");
   if (input && input.value !== pinBuffer) input.value = pinBuffer;
+  const pinError = document.getElementById("pin-error");
+  if (pinError && pinBuffer.length && pinBuffer.length < 4) pinError.textContent = "";
   const ready = pinBuffer.length === 4;
   pinEditing = false;
   if (ready) submitPin(pinBuffer);
@@ -936,6 +1645,12 @@ async function submitPin(pin) {
     busy = false;
   }
 }
+function scrollToItem(id) {
+  if (!id) return;
+  const selector = '[data-testid="item"][data-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]';
+  const node = document.querySelector(selector);
+  if (node && node.scrollIntoView) node.scrollIntoView({ block: "start", behavior: "smooth" });
+}
 function publish() {
   const type = document.getElementById("modal").dataset.type;
   const content = (document.getElementById("composer-content").value || "").trim();
@@ -947,25 +1662,118 @@ function publish() {
   if (type === "handover" && (!site || isAllSite(site))) { toast("请选择站点"); return; }
   if (type === "handover" && shift !== "早班" && shift !== "晚班") { toast("请选择班次"); return; }
   if (type === "handover" && !author) { toast("请选择客服"); return; }
+  if (imageBusy) { toast("图片还在处理"); return; }
+  let link = "";
+  if (type === "handover") {
+    link = cleanLink(document.getElementById("composer-link") ? document.getElementById("composer-link").value : "");
+    if (link === null) { toast("链接需要以 https://、http:// 或 t.me/ 开头"); return; }
+  }
+  const image = type === "handover" ? draftImage : null;
+  const payload = { action: "add_item", type, site, shift, author, content, pinned, pin: state.admin ? state.pin : "" };
+  if (link) payload.link = link;
+  if (image) {
+    payload.image_base64 = image.base64;
+    payload.image_mime = "image/jpeg";
+    payload.image_name = image.name;
+    publishWithImage(payload, image, { type, site, shift, author, content, link });
+    return;
+  }
   const before = new Set(store.items.map((item) => item.id));
   run(async () => {
-    await commit({ action: "add_item", type, site, shift, author, content, pinned, pin: state.admin ? state.pin : "" });
+    await commit(payload);
     const created = store.items.find((item) => !before.has(item.id));
     if (type === "handover" && author) { state.me = author; lsSet(LS_ME, author); }
     if (type === "handover") lsSet(LS_DRAFT, JSON.stringify({ site: site, shift: shift }));
-    state.view = "open";
-    if (site && state.site !== "全部" && state.site !== site) state.site = site;
+    state.view = "all";
+    if (site && !isAllSite(site) && state.site !== "全部" && state.site !== site) state.site = site;
     state.flashId = created ? created.id : "";
     closeModal();
     toast(type === "handover" ? "交接已写上" : type === "reminder" ? "提醒已置顶" : "通知已发布");
     haptic("ok");
     render();
-    if (created) {
-      const selector = '[data-testid="item"][data-id="' + (window.CSS && CSS.escape ? CSS.escape(created.id) : created.id) + '"]';
-      const node = document.querySelector(selector);
-      if (node && node.scrollIntoView) node.scrollIntoView({ block: "start", behavior: "smooth" });
+    scrollToItem(created && created.id);
+  });
+}
+function publishWithImage(payload, image, meta) {
+  if (busy) return;
+  busy = true;
+  const submit = document.querySelector("#modal .submit");
+  if (submit) { submit.disabled = true; submit.textContent = "上传中..."; }
+  const before = new Set(store.items.map((item) => item.id));
+  const tempId = "pending_" + uid();
+  const optimistic = {
+    id: tempId,
+    created_at: new Date().toISOString(),
+    type: meta.type,
+    site: meta.site,
+    shift: payload.shift,
+    author: meta.author,
+    content: meta.content,
+    pinned: false,
+    status: "open",
+    read_by: store.settings.staff.includes(meta.author) ? [meta.author] : [],
+    resolved_by: "",
+    link: meta.link || "",
+    image_url: image.dataUrl,
+    uploading: true
+  };
+  store.items.unshift(optimistic);
+  uploads.push(optimistic);
+  if (meta.author) { state.me = meta.author; lsSet(LS_ME, meta.author); }
+  lsSet(LS_DRAFT, JSON.stringify({ site: meta.site, shift: payload.shift }));
+  state.view = "all";
+  if (meta.site && !isAllSite(meta.site) && state.site !== "全部" && state.site !== meta.site) state.site = meta.site;
+  state.flashId = tempId;
+  render();
+  enqueue(async () => {
+    try {
+      let created = null;
+      if (state.demo) {
+        created = Object.assign({}, optimistic, { id: uid(), uploading: false });
+        dropUpload(tempId);
+        store.items = store.items.filter((row) => row.id !== tempId);
+        store.items.unshift(created);
+        saveDemo();
+      } else {
+        const result = await apiPost(payload);
+        if (!result.ok) throw new Error(result.error || "操作失败");
+        dropUpload(tempId);
+        if (result.items && result.settings) adopt(result);
+        else await fetchAll();
+        created = (result.item && store.items.find((row) => row.id === result.item.id)) || store.items.find((row) => !before.has(row.id) && row.id !== tempId) || null;
+        if (created && !created.image_url) created.image_url = image.dataUrl;
+        if (created && meta.link && !created.link) created.link = meta.link;
+        persistCache();
+      }
+      draftImage = null;
+      state.flashId = created ? created.id : "";
+      closeModal();
+      toast("交接已写上");
+      haptic("ok");
+      render();
+      scrollToItem(created && created.id);
+    } catch (err) {
+      dropUpload(tempId);
+      store.items = store.items.filter((row) => row.id !== tempId);
+      if (submit && submit.isConnected) { submit.disabled = false; submit.textContent = "发布交接"; }
+      toast(err.message || "没有保存，已还原");
+      haptic("err");
+      render();
+    } finally {
+      busy = false;
     }
   });
+}
+async function applyApiChange(clean, doneMessage) {
+  state.apiUrl = clean;
+  closeModal();
+  const mode = showCachedOrSkeleton();
+  if (mode === "demo") {
+    toast(doneMessage);
+    return;
+  }
+  await reload({ keep: mode === "cached", silent: false });
+  if (!state.error) toast(doneMessage);
 }
 function saveApi(forceDemo) {
   const typed = forceDemo ? "" : (document.getElementById("api-input").value || "").trim();
@@ -975,23 +1783,18 @@ function saveApi(forceDemo) {
   run(async () => {
     lsSet(LS_API, clean);
     lsSet(LS_API_SET, "1");
-    state.apiUrl = clean;
-    closeModal();
-    await reload({ keep: false });
-    if (!state.error) toast(clean ? "已连接后端" : "已回到演示模式");
+    await applyApiChange(clean, clean ? "已连接后端" : "已回到演示模式");
   });
 }
 function useBuiltinApi() {
   run(async () => {
     lsDel(LS_API);
     lsDel(LS_API_SET);
-    state.apiUrl = sanitizeApiUrl(DEFAULT_API_URL);
-    closeModal();
-    await reload({ keep: false });
-    if (!state.error) toast(state.apiUrl ? "已恢复默认后端" : "已回到演示模式");
+    await applyApiChange(sanitizeApiUrl(DEFAULT_API_URL), "已恢复默认后端");
   });
 }
 function onClick(event) {
+  if (event.target.id === "lightbox") { closeLightbox(); return; }
   const link = event.target.closest("a[data-external]");
   if (link) {
     const tg = window.Telegram && window.Telegram.WebApp;
@@ -999,20 +1802,34 @@ function onClick(event) {
     return;
   }
   const btn = event.target.closest("[data-action]");
+  if (state.meMenu && !event.target.closest(".who")) {
+    state.meMenu = false;
+    render();
+  }
   if (!btn) { if (event.target.id === "modal") closeModal(); return; }
   const action = btn.dataset.action;
   if (action === "refresh") { reload({ keep: store.items.length > 0 }); return; }
+  if (action === "toggle-me") {
+    state.meMenu = !state.meMenu;
+    render();
+    return;
+  }
   if (action === "pick-me") {
-    if (state.me === btn.dataset.staff) return;
-    state.me = btn.dataset.staff;
-    lsSet(LS_ME, state.me);
+    state.me = btn.dataset.staff || "";
+    state.meMenu = false;
+    if (state.me) lsSet(LS_ME, state.me);
     render();
     return;
   }
   if (action === "pick-site") { state.site = btn.dataset.site || "全部"; render(); return; }
-  if (action === "pick-view") { state.view = btn.dataset.view === "archived" ? "archived" : "open"; render(); return; }
+  if (action === "pick-view") {
+    const view = btn.dataset.view;
+    state.view = view === "archived" || view === "unread" ? view : "all";
+    render();
+    return;
+  }
   if (action === "admin") {
-    if (state.admin) { toast("主管模式已开启"); return; }
+    if (state.admin) { openAdmin(); return; }
     state.afterPin = "";
     openPin();
     return;
@@ -1022,7 +1839,7 @@ function onClick(event) {
     openSettings();
     return;
   }
-  if (action === "lock") { clearAdmin(); toast("已锁定主管模式"); render(); return; }
+  if (action === "lock") { clearAdmin(); closeModal(); toast("已锁定主管模式"); render(); return; }
   if (action === "compose") { openComposer(btn.dataset.type); return; }
   if (action === "close") { closeModal(); return; }
   if (action === "draft-choice") {
@@ -1043,36 +1860,79 @@ function onClick(event) {
   if (action === "use-demo") { saveApi(true); return; }
   if (action === "read") { markRead(btn.dataset.id, btn.dataset.staff); return; }
   if (action === "mark-me") {
-    if (!state.me) { toast("请先在顶部选择「我是」"); return; }
+    if (!state.me) { state.meMenu = true; toast("请先选择你的名字"); render(); return; }
     markRead(btn.dataset.id, state.me);
     return;
   }
   if (action === "resolve") { markResolve(btn.dataset.id); return; }
   if (action === "pin") { markPin(btn.dataset.id); return; }
   if (action === "delete") { if (state.admin) openConfirm(btn.dataset.id); return; }
-  if (action === "confirm-delete") { removeItem(btn.dataset.id); }
+  if (action === "confirm-delete") { removeItem(btn.dataset.id); return; }
+  if (action === "clear-search") {
+    state.archiveQuery = "";
+    render();
+    const input = document.getElementById("archive-search");
+    if (input) input.focus();
+    return;
+  }
+  if (action === "clear-image") {
+    draftImage = null;
+    const input = document.getElementById("image-input");
+    if (input) input.value = "";
+    const preview = document.getElementById("image-preview");
+    if (preview) {
+      preview.hidden = true;
+      const img = preview.querySelector("img");
+      if (img) img.removeAttribute("src");
+    }
+    return;
+  }
+  if (action === "open-link") { openItemLink(btn.dataset.url || ""); return; }
+  if (action === "zoom") {
+    const item = store.items.find((row) => row.id === btn.dataset.id);
+    if (item && item.image_url) openLightbox(item.image_url);
+    return;
+  }
+  if (action === "close-lightbox") { closeLightbox(); }
+}
+function openLightbox(src) {
+  const box = document.getElementById("lightbox");
+  const img = document.getElementById("lightbox-img");
+  if (!box || !img) return;
+  img.src = src;
+  box.hidden = false;
+}
+function closeLightbox() {
+  const box = document.getElementById("lightbox");
+  const img = document.getElementById("lightbox-img");
+  if (box) box.hidden = true;
+  if (img) img.removeAttribute("src");
 }
 function markRead(id, staff) {
-  run(async () => {
-    await commit({ action: "toggle_read", id: id, staff: staff });
-    const item = store.items.find((row) => row.id === id);
-    toast(item && item.read_by.includes(staff) ? staff + " 已读" : "已取消 " + staff + " 的已读");
-    haptic("light");
-    render();
-  });
+  const name = String(staff || "").trim();
+  if (!name) { state.meMenu = true; toast("请先选择你的名字"); render(); return; }
+  optimisticCommit(id, (item) => {
+    const at = item.read_by.indexOf(name);
+    if (at >= 0) item.read_by.splice(at, 1);
+    else item.read_by.push(name);
+  }, { action: "toggle_read", id: id, staff: name });
 }
 function markResolve(id) {
   const item = store.items.find((row) => row.id === id);
   if (!item) return;
   if (item.type !== "handover" && !state.admin) { toast("只有主管可以处理这条"); return; }
-  if (item.type === "handover" && !state.admin && !state.me) { toast("请先在顶部选择「我是」"); return; }
-  run(async () => {
-    await commit({ action: "toggle_resolve", id: id, staff: state.me || "", pin: state.admin ? state.pin : "" });
-    const next = store.items.find((row) => row.id === id);
-    toast(next && next.status === "resolved" ? "已归档" : "已恢复为进行中");
-    haptic("ok");
-    render();
-  });
+  if (item.type === "handover" && !state.admin && !state.me) { state.meMenu = true; toast("请先选择你的名字"); render(); return; }
+  const staff = state.me || "";
+  optimisticCommit(id, (row) => {
+    if (row.status === "resolved") {
+      row.status = "open";
+      row.resolved_by = "";
+    } else {
+      row.status = "resolved";
+      row.resolved_by = staff || "主管";
+      if (staff && !row.read_by.includes(staff)) row.read_by.push(staff);
+    }
+  }, { action: "toggle_resolve", id: id, staff: staff, pin: state.admin ? state.pin : "" });
 }
 function markPin(id) {
   if (!state.admin) return;
@@ -1094,9 +1954,34 @@ function removeItem(id) {
 }
 function onInput(event) {
   if (event.target.id === "pin-entry") { setPinBuffer(event.target.value); return; }
+  if (event.target.id === "archive-search") {
+    state.archiveQuery = event.target.value;
+    render();
+    return;
+  }
   if (event.target.id === "composer-content") {
     const count = document.getElementById("count");
     if (count) count.textContent = String(event.target.value.length);
+  }
+}
+async function onChange(event) {
+  if (event.target.id !== "image-input") return;
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  imageBusy = true;
+  try {
+    draftImage = await compressImage(file);
+    const preview = document.getElementById("image-preview");
+    if (preview) {
+      preview.hidden = false;
+      const img = preview.querySelector("img");
+      if (img) img.src = draftImage.dataUrl;
+    }
+  } catch (err) {
+    draftImage = null;
+    toast(err.message || "这张图片打不开");
+  } finally {
+    imageBusy = false;
   }
 }
 function setupTelegram() {
@@ -1105,12 +1990,12 @@ function setupTelegram() {
     if (!tg) return;
     if (typeof tg.ready === "function") tg.ready();
     if (typeof tg.expand === "function") tg.expand();
-    if (typeof tg.setHeaderColor === "function") tg.setHeaderColor("#eef1f6");
-    if (typeof tg.setBackgroundColor === "function") tg.setBackgroundColor("#eef1f6");
+    if (typeof tg.setHeaderColor === "function") tg.setHeaderColor("#F2F4F7");
+    if (typeof tg.setBackgroundColor === "function") tg.setBackgroundColor("#F2F4F7");
   } catch (err) {}
 }
 function silentRefresh() {
-  if (state.demo || state.loading || state.refreshing || busy || state.modalOpen || document.hidden) return;
+  if (state.demo || state.loading || state.refreshing || busy || state.modalOpen || document.hidden || pending.length || uploads.length) return;
   reload({ keep: true, silent: true });
 }
 function bindPull() {
@@ -1142,28 +2027,27 @@ function bindPull() {
 }
 function init() {
   state.apiUrl = resolveApiUrl();
-  state.demo = !state.apiUrl;
   state.me = lsGet(LS_ME) || "";
   state.pin = ssGet(SS_PIN) || "";
   state.admin = ssGet(SS_ADMIN) === "1" && /^\d{4}$/.test(state.pin);
   if (!state.admin) state.pin = "";
   document.body.addEventListener("click", onClick);
   document.body.addEventListener("input", onInput);
-  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && state.modalOpen) closeModal(); });
+  document.body.addEventListener("change", onChange);
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    const lightbox = document.getElementById("lightbox");
+    if (lightbox && !lightbox.hidden) { closeLightbox(); return; }
+    if (state.modalOpen) closeModal();
+    else if (state.meMenu) { state.meMenu = false; render(); }
+  });
   bindPull();
   setupTelegram();
-  tick();
-  setInterval(tick, 30000);
   setInterval(silentRefresh, 25000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) silentRefresh(); });
-  if (state.demo) {
-    adopt(loadDemo());
-    state.loading = false;
-    render();
-    if (state.bootMessage) toast(state.bootMessage);
-  } else {
-    reload({ keep: false });
-  }
+  const mode = showCachedOrSkeleton();
+  if (state.bootMessage) toast(state.bootMessage);
+  if (mode !== "demo") reload({ keep: mode === "cached", silent: mode === "cached" });
 }
 init();
 </script>
