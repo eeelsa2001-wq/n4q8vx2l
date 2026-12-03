@@ -172,6 +172,30 @@ function editItem_(body) {
   return saveItem_(items, item);
 }
 
+function readByHas_(item, name) {
+  var list = item.read_by || [];
+  for (var i = 0; i < list.length; i++) if (sameAuthor_(list[i], name)) return true;
+  return false;
+}
+
+function allStaffRead_(item) {
+  var staffList = currentSettings_().staff || [];
+  if (!staffList.length) return false;
+  for (var i = 0; i < staffList.length; i++) if (!readByHas_(item, staffList[i])) return false;
+  return true;
+}
+
+function autoArchiveOnRead_(item, staff, added) {
+  if (!added || item.status === "resolved") return;
+  var assigned = item.type === "handover" && String(item.assignee || "").trim();
+  if (assigned) {
+    if (!sameAuthor_(staff, item.assignee)) return;
+  } else if (!allStaffRead_(item)) return;
+  item.status = "resolved";
+  item.resolved_by = staff;
+  item.pinned = false;
+}
+
 function toggleRead_(body) {
   var items = readItems_();
   var item = find_(items, body.id);
@@ -182,8 +206,10 @@ function toggleRead_(body) {
   if (item.type === "handover" && item.assignee && !sameAuthor_(staff, item.assignee)) return { ok: false, error: "这条只需要交接对象已读" };
   var at = -1;
   for (var i = 0; i < item.read_by.length; i++) if (sameAuthor_(item.read_by[i], staff)) at = i;
+  var added = at < 0;
   if (at >= 0) item.read_by.splice(at, 1);
   else item.read_by.push(staff);
+  autoArchiveOnRead_(item, staff, added);
   return saveItem_(items, item);
 }
 

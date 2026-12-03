@@ -467,16 +467,37 @@
   .receipt.on.c2 .ck { color: #F76707; }
   .receipt.off { background: #F1F3F5; color: #868E96; }
   .receipt.off .av { background: #DEE2E6; color: #868E96; }
-  .receipt .ck { font-size: 11px; font-weight: 800; }
+  .receipt .ck { font-size: 11px; font-weight: 800; line-height: 1; }
+  .receipt.on .ck {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 13px;
+    height: 13px;
+    margin-left: 1px;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0;
+    -webkit-font-smoothing: antialiased;
+    -webkit-text-stroke: 0.35px currentColor;
+    paint-order: stroke fill;
+  }
   .act-btn {
     flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
     height: 27px;
     margin-left: auto;
     padding: 0 11px;
     border-radius: 999px;
     font-size: 12px;
     font-weight: 700;
+    white-space: nowrap;
   }
+  .act-btn svg { display: block; flex: none; }
   .act-btn.go { background: var(--blue); color: #fff; }
   .act-btn.done { background: #fff; color: #8E8E93; box-shadow: inset 0 0 0 1px #E5E5EA; }
   .edit-btn {
@@ -666,8 +687,8 @@
   #toast {
     position: fixed;
     left: 50%;
-    top: calc(10px + env(safe-area-inset-top));
-    transform: translate(-50%, -140%);
+    bottom: calc(72px + env(safe-area-inset-bottom));
+    transform: translate(-50%, 12px);
     opacity: 0;
     z-index: 70;
     max-width: min(360px, calc(100% - 32px));
@@ -1437,9 +1458,11 @@ function reduce(data, body) {
     if (!demoIdentityOk(data, body, staff)) return { ok: false, error: "只能标记自己的已读" };
     if (item.type === "handover" && item.assignee && !sameStaff(staff, item.assignee)) return { ok: false, error: "这条只需要交接对象已读" };
     const at = item.read_by.findIndex((name) => sameStaff(name, staff));
+    const added = at < 0;
     if (at >= 0) item.read_by.splice(at, 1);
     else item.read_by.push(staff);
-    return { ok: true };
+    autoArchiveOnRead(item, staff, data.settings.staff, added);
+    return { ok: true, item: Object.assign({}, item, { read_by: item.read_by.slice() }) };
   }
   if (action === "toggle_resolve") {
     const admin = demoAdminOk(data, body);
@@ -1736,14 +1759,36 @@ function kindOf(item) {
 function assigneeHasRead(item) {
   return Boolean(item.assignee) && item.read_by.some((name) => sameStaff(name, item.assignee));
 }
+function everyoneRead(item, staffList) {
+  const roster = Array.isArray(staffList) ? staffList : [];
+  return roster.length > 0 && roster.every((name) => item.read_by.some((who) => sameStaff(who, name)));
+}
+function autoArchiveOnRead(item, staff, staffList, added) {
+  if (!added || item.status === "resolved") return false;
+  const assigned = item.type === "handover" && String(item.assignee || "").trim();
+  if (assigned) {
+    if (!sameStaff(staff, item.assignee)) return false;
+  } else if (!everyoneRead(item, staffList)) return false;
+  item.status = "resolved";
+  item.resolved_by = staff;
+  item.pinned = false;
+  return true;
+}
+function readMarkIcon() {
+  return '<svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden="true"><path d="M2.6 6.7 5.2 9.3 10.5 3.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+}
+function markMeAction() {
+  return { action: "mark-me", label: readMarkIcon() + "已读", cls: "go", testid: "mark-me" };
+}
 function actionFor(item) {
   if (item.status === "resolved") return { action: "resolve", label: "已处理", cls: "done", testid: "resolve" };
   const assigned = item.type === "handover" && item.assignee;
   const isAssignee = assigned && sameStaff(state.me, item.assignee);
+  if (isAssignee && !assigneeHasRead(item)) return markMeAction();
   if (isAssignee) return { action: "resolve", label: "已处理", cls: "done", testid: "resolve" };
   if (assigned && !state.admin && !assigneeHasRead(item)) return null;
   if (assigned && !state.admin && assigneeHasRead(item)) return { action: "resolve", label: "已处理", cls: "done", testid: "resolve" };
-  if (!state.me || !item.read_by.some((name) => sameStaff(name, state.me))) return { action: "mark-me", label: "已读", cls: "go", testid: "mark-me" };
+  if (!state.me || !item.read_by.some((name) => sameStaff(name, state.me))) return markMeAction();
   if (item.type === "handover" || state.admin) return { action: "resolve", label: "已处理", cls: "done", testid: "resolve" };
   return null;
 }
@@ -2642,11 +2687,15 @@ function markRead(id, staff) {
   if (!name) { state.meMenu = true; toast("请先选择你的名字"); render(); return; }
   if (tgLockedStaff() && !sameStaff(name, state.me)) { toast("只能标记自己的已读"); return; }
   if (item && item.type === "handover" && item.assignee && !state.admin && !sameStaff(state.me, item.assignee)) { toast("这条只需要交接对象已读"); return; }
+  let archived = false;
   optimisticCommit(id, (item) => {
     const at = item.read_by.indexOf(name);
+    const added = at < 0;
     if (at >= 0) item.read_by.splice(at, 1);
     else item.read_by.push(name);
+    archived = autoArchiveOnRead(item, name, store.settings.staff, added);
   }, { action: "toggle_read", id: id, staff: name });
+  if (archived) toast("已读，已自动归档");
 }
 function markResolve(id, fromAdminLine) {
   const item = store.items.find((row) => row.id === id);
