@@ -11,12 +11,13 @@
  * 5. Paste it into handover.html DEFAULT_API_URL, or bind it in 主管模式.
  * 6. Change the pin in the settings sheet (default 8888) to your own 4 digits.
  *
- * The web app is readable by anyone with the URL. The PIN only guards writes
- * for reminders, notices, pin, resolve of admin items, and delete.
+ * The web app is readable by anyone with the URL. The PIN, or a Telegram
+ * account bound to 1.2, guards reminders, notices, pin, delete, and edits.
+ * A bound CS account can only act as that person.
  *
  * POST must use Content-Type: text/plain;charset=utf-8 so browsers skip CORS preflight.
  */
-var HEADERS = ["id", "created_at", "type", "site", "shift", "author", "content", "pinned", "status", "read_by", "resolved_by", "link", "image_url"];
+var HEADERS = ["id", "created_at", "type", "site", "shift", "author", "content", "pinned", "status", "read_by", "resolved_by", "link", "image_url", "assignee"];
 var DEFAULT_STAFF = ["Alex", "Sam", "Jamie"];
 var DEFAULT_SITES = ["Site A", "Site B", "Site C"];
 var DEFAULT_PIN = "8888";
@@ -58,10 +59,13 @@ function handle_(body) {
     return pinOk_(body.pin) ? { ok: true } : { ok: false, error: "PIN 不正确" };
   }
   if (action === "add_item") return addItem_(body);
+  if (action === "edit_item") return editItem_(body);
   if (action === "toggle_read") return toggleRead_(body);
   if (action === "toggle_resolve") return toggleResolve_(body);
   if (action === "toggle_pin") return togglePin_(body);
   if (action === "delete_item") return deleteItem_(body);
+  if (action === "bind_tg") return bindTg_(body);
+  if (action === "unbind_tg") return unbindTg_(body);
   return { ok: false, error: "未知操作" };
 }
 
@@ -70,34 +74,31 @@ function addItem_(body) {
   if (type !== "reminder" && type !== "notice" && type !== "handover") {
     return { ok: false, error: "类型不正确" };
   }
-  if (type !== "handover" && !pinOk_(body.pin)) return { ok: false, error: "需要主管 PIN" };
+  if (type !== "handover" && !adminOk_(body)) return { ok: false, error: "需要主管 PIN" };
   var content = String(body.content || "").trim();
   if (!content) return { ok: false, error: "请填写内容" };
   if (content.length > 1000) return { ok: false, error: "内容太长" };
   var settings = currentSettings_();
-  var site = String(body.site || "").trim();
-  if (site === "全部" || site === "全部站点" || site === "全站点") site = "ALL";
+  var site = canonicalSite_(body.site);
   if (site && site !== "ALL" && settings.sites.indexOf(site) < 0) return { ok: false, error: "站点不正确" };
-  var shift = "";
   var author = String(body.author || "").trim();
+  var assignee = "";
   if (type === "handover") {
-    if (!site || site === "ALL") return { ok: false, error: "请选择站点" };
-    shift = String(body.shift || "");
-    if (shift !== "早班" && shift !== "晚班") return { ok: false, error: "班次不正确" };
-    if (!author || settings.staff.indexOf(author) < 0) return { ok: false, error: "请选择客服" };
+    if (!author) return { ok: false, error: "请先选择你的名字" };
+    if (author !== "1.2" && settings.staff.indexOf(author) < 0) return { ok: false, error: "请选择客服" };
+    if (!identityOk_(body, author)) return { ok: false, error: "身份不匹配" };
+    assignee = cleanAssignee_(body.assignee, author, settings.staff);
+    if (assignee === null) return { ok: false, error: "交接对象不正确" };
   } else if (!author) {
-    author = "主管";
+    author = "1.2";
   }
   if (author.length > 40) return { ok: false, error: "名字不正确" };
-  var link = "";
+  var link = cleanLink_(body.link);
+  if (body.link && String(body.link).trim() && !link) return { ok: false, error: "链接不正确" };
   var imageUrl = "";
-  if (type === "handover") {
-    link = cleanLink_(body.link);
-    if (body.link && String(body.link).trim() && !link) return { ok: false, error: "链接不正确" };
-    if (body.image_base64) {
-      imageUrl = storeImage_(body);
-      if (!imageUrl) return { ok: false, error: "图片没有保存" };
-    }
+  if (body.image_base64) {
+    imageUrl = storeImage_(body);
+    if (!imageUrl) return { ok: false, error: "图片没有保存" };
   }
   var items = readItems_();
   if (items.length >= 500) return { ok: false, error: "条目过多，请先清理归档" };
@@ -106,8 +107,9 @@ function addItem_(body) {
     created_at: new Date().toISOString(),
     type: type,
     site: site,
-    shift: shift,
+    shift: "",
     author: author,
+    assignee: assignee || "",
     content: content,
     pinned: type === "reminder" ? true : type === "notice" ? asBool_(body.pinned) : false,
     status: "open",
@@ -126,13 +128,57 @@ function addItem_(body) {
   return snap;
 }
 
+function editItem_(body) {
+  var items = readItems_();
+  var item = find_(items, body.id);
+  if (!item) return { ok: false, error: "找不到这条" };
+  var settings = currentSettings_();
+  if (item.type === "handover") {
+    if (!sameAuthor_(body.staff, item.author)) return { ok: false, error: "只有作者可以编辑" };
+    if (!identityOk_(body, body.staff)) return { ok: false, error: "身份不匹配" };
+  } else if (item.type === "reminder" || item.type === "notice") {
+    if (!adminOk_(body)) return { ok: false, error: "需要主管 PIN" };
+  } else return { ok: false, error: "类型不正确" };
+  var content = String(body.content || "").trim();
+  if (!content) return { ok: false, error: "请填写内容" };
+  if (content.length > 1000) return { ok: false, error: "内容太长" };
+  var site = canonicalSite_(body.site);
+  if (site && site !== "ALL" && settings.sites.indexOf(site) < 0) return { ok: false, error: "站点不正确" };
+  var assignee = "";
+  if (item.type === "handover") {
+    assignee = cleanAssignee_(body.assignee, item.author, settings.staff);
+    if (assignee === null) return { ok: false, error: "交接对象不正确" };
+  }
+  var link = cleanLink_(body.link);
+  if (body.link && String(body.link).trim() && !link) return { ok: false, error: "链接不正确" };
+  var imageUrl = String(body.image_url || "").trim();
+  if (body.image_base64 && String(body.image_base64).replace(/\s/g, "")) {
+    imageUrl = storeImage_(body);
+    if (!imageUrl) return { ok: false, error: "图片没有保存" };
+  } else if (imageUrl && !/^https?:\/\//i.test(imageUrl)) {
+    return { ok: false, error: "图片不正确" };
+  }
+  item.site = site;
+  item.shift = "";
+  item.assignee = item.type === "handover" ? (assignee || "") : "";
+  item.content = content;
+  item.link = link || "";
+  item.image_url = imageUrl || "";
+  item.pinned = asBool_(body.pinned);
+  writeItems_(items);
+  return { ok: true, item: item };
+}
+
 function toggleRead_(body) {
   var items = readItems_();
   var item = find_(items, body.id);
   if (!item) return { ok: false, error: "找不到这条" };
   var staff = String(body.staff || "").trim();
   if (!staff || staff.length > 40 || /[,，]/.test(staff)) return { ok: false, error: "缺少名字" };
-  var at = item.read_by.indexOf(staff);
+  if (!identityOk_(body, staff)) return { ok: false, error: "只能标记自己的已读" };
+  if (item.type === "handover" && item.assignee && !sameAuthor_(staff, item.assignee)) return { ok: false, error: "这条只需要交接对象已读" };
+  var at = -1;
+  for (var i = 0; i < item.read_by.length; i++) if (sameAuthor_(item.read_by[i], staff)) at = i;
   if (at >= 0) item.read_by.splice(at, 1);
   else item.read_by.push(staff);
   writeItems_(items);
@@ -143,10 +189,16 @@ function toggleResolve_(body) {
   var items = readItems_();
   var item = find_(items, body.id);
   if (!item) return { ok: false, error: "找不到这条" };
-  var admin = pinOk_(body.pin);
+  var admin = adminOk_(body);
   var staff = String(body.staff || "").trim();
+  if (!identityOk_(body, staff || "1.2")) return { ok: false, error: "身份不匹配" };
   if (item.type !== "handover" && !admin) return { ok: false, error: "只有主管可以处理" };
   if (item.type === "handover" && !admin && !staff) return { ok: false, error: "请先选择你的名字" };
+  if (item.type === "handover" && item.assignee && !admin && !sameAuthor_(staff, item.assignee)) {
+    var seen = false;
+    for (var r = 0; r < item.read_by.length; r++) if (sameAuthor_(item.read_by[r], item.assignee)) seen = true;
+    if (!seen) return { ok: false, error: "等交接对象看过再归档" };
+  }
   if (item.status === "resolved") {
     item.status = "open";
     item.resolved_by = "";
@@ -160,7 +212,7 @@ function toggleResolve_(body) {
 }
 
 function togglePin_(body) {
-  if (!pinOk_(body.pin)) return { ok: false, error: "需要主管 PIN" };
+  if (!adminOk_(body)) return { ok: false, error: "需要主管 PIN" };
   var items = readItems_();
   var item = find_(items, body.id);
   if (!item) return { ok: false, error: "找不到这条" };
@@ -170,7 +222,7 @@ function togglePin_(body) {
 }
 
 function deleteItem_(body) {
-  if (!pinOk_(body.pin)) return { ok: false, error: "需要主管 PIN" };
+  if (!adminOk_(body)) return { ok: false, error: "需要主管 PIN" };
   var items = readItems_();
   var item = find_(items, body.id);
   if (!item) return { ok: false, error: "找不到这条" };
@@ -184,6 +236,94 @@ function pinOk_(pin) {
   return given === String(currentSettings_().pin).trim();
 }
 
+function boundName_(body) {
+  var tgId = String(body && body.tg_id || "").trim();
+  if (!tgId) return "";
+  var bindings = currentSettings_().tg_bindings || {};
+  return String(bindings[tgId] || "").trim();
+}
+
+function adminOk_(body) {
+  if (pinOk_(body && body.pin)) return true;
+  return boundName_(body) === "1.2";
+}
+
+function sameAuthor_(a, b) {
+  var left = String(a || "").trim().toLowerCase();
+  var right = String(b || "").trim().toLowerCase();
+  return left !== "" && left === right;
+}
+
+function identityOk_(body, staff) {
+  var bound = boundName_(body);
+  if (!bound || bound === "1.2") return true;
+  return sameAuthor_(bound, staff);
+}
+
+function canonicalSite_(raw) {
+  var site = String(raw || "").trim();
+  if (!site || site.toUpperCase() === "ALL" || site === "全部" || site === "全部站点" || site === "全站点") return "ALL";
+  return site;
+}
+
+function cleanAssignee_(value, author, staff) {
+  var name = String(value || "").trim();
+  if (!name || name === "全部") return "";
+  if (staff.indexOf(name) < 0 || sameAuthor_(name, author)) return null;
+  return name;
+}
+
+function parseBindings_(value) {
+  if (!value) return {};
+  try {
+    var parsed = typeof value === "object" ? value : JSON.parse(String(value));
+    if (!parsed || typeof parsed !== "object") return {};
+    var out = {};
+    Object.keys(parsed).forEach(function (key) {
+      var id = String(key || "").trim();
+      var name = String(parsed[key] || "").trim();
+      if (id && name && id.length <= 40 && name.length <= 40) out[id] = name;
+    });
+    return out;
+  } catch (err) {
+    return {};
+  }
+}
+
+function bindTg_(body) {
+  var tgId = String(body.tg_id || "").trim();
+  if (!tgId || tgId.length > 40) return { ok: false, error: "缺少 Telegram 身份" };
+  var staff = String(body.staff || "").trim();
+  var settings = currentSettings_();
+  if (staff === "1.2") {
+    if (!pinOk_(body.pin)) return { ok: false, error: "PIN 不正确" };
+  } else if (settings.staff.indexOf(staff) < 0) {
+    return { ok: false, error: "请选择客服" };
+  }
+  var bindings = settings.tg_bindings;
+  if (bindings[tgId] && bindings[tgId] !== staff) return { ok: false, error: "这个 Telegram 已绑定" };
+  bindings[tgId] = staff;
+  saveBindings_(bindings);
+  return snapshot_();
+}
+
+function unbindTg_(body) {
+  if (!adminOk_(body)) return { ok: false, error: "需要主管 PIN" };
+  var target = String(body.target_tg_id || "").trim();
+  if (!target) return { ok: false, error: "缺少要解绑的账号" };
+  var bindings = currentSettings_().tg_bindings;
+  delete bindings[target];
+  saveBindings_(bindings);
+  return snapshot_();
+}
+
+function saveBindings_(bindings) {
+  var sheet = settingsSheet_();
+  var map = readSettingsMap_();
+  map.tg_bindings = JSON.stringify(bindings || {});
+  writeSettingsMap_(sheet, map);
+}
+
 function snapshot_() {
   var settings = currentSettings_();
   return {
@@ -191,7 +331,8 @@ function snapshot_() {
     settings: {
       staff: settings.staff,
       sites: settings.sites,
-      spreadsheetUrl: spreadsheet_().getUrl()
+      spreadsheetUrl: spreadsheet_().getUrl(),
+      tg_bindings: settings.tg_bindings || {}
     },
     items: readItems_()
   };
@@ -202,7 +343,8 @@ function currentSettings_() {
   return {
     pin: String(map.pin || DEFAULT_PIN).trim() || DEFAULT_PIN,
     staff: splitList_(map.staff, DEFAULT_STAFF),
-    sites: splitList_(map.sites, DEFAULT_SITES)
+    sites: splitList_(map.sites, DEFAULT_SITES),
+    tg_bindings: parseBindings_(map.tg_bindings)
   };
 }
 
@@ -227,7 +369,7 @@ function readSettingsMap_() {
 }
 
 function writeSettingsMap_(sheet, map) {
-  var keys = ["pin", "staff", "sites"];
+  var keys = ["pin", "staff", "sites", "tg_bindings"];
   var rows = [["key", "value"]];
   keys.forEach(function (key) { rows.push([key, map[key] == null ? "" : String(map[key])]); });
   sheet.getRange(1, 1, rows.length, 2).setValues(rows);
@@ -273,7 +415,8 @@ function readItems_() {
       read_by: cell_(row, idx.read_by).split(/[,，]/).map(function (name) { return name.trim(); }).filter(Boolean),
       resolved_by: cell_(row, idx.resolved_by),
       link: cell_(row, idx.link),
-      image_url: cell_(row, idx.image_url)
+      image_url: cell_(row, idx.image_url),
+      assignee: cell_(row, idx.assignee)
     });
   }
   return items;
@@ -296,7 +439,8 @@ function writeItems_(items) {
       (item.read_by || []).join(","),
       safeText_(item.resolved_by || ""),
       safeText_(item.link || ""),
-      safeText_(item.image_url || "")
+      safeText_(item.image_url || ""),
+      safeText_(item.assignee || "")
     ];
   });
   sheet.getRange(1, 1, 1, width).setValues([HEADERS]).setFontWeight("bold");
