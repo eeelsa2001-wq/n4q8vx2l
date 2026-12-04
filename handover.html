@@ -794,8 +794,21 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
     });
   }
+  var adminSource = data.settings.admins != null ? data.settings.admins : data.settings.admin_list;
+  var adminRaw = Array.isArray(adminSource) ? adminSource : String(adminSource == null ? "1.2" : adminSource).split(/[,，]/);
+  var admins = [];
+  for (var a = 0; a < adminRaw.length; a++) {
+    var adminName = String(adminRaw[a] || "").trim();
+    if (adminName) admins.push(adminName);
+  }
+  if (!admins.length) admins = ["1.2"];
+  var boundKey = bound.trim().toLowerCase();
+  var matchedAdmin = "";
+  for (var n = 0; n < admins.length; n++) {
+    if (String(admins[n]).trim().toLowerCase() === boundKey && boundKey) matchedAdmin = admins[n];
+  }
   var who = "";
-  if (bound === "1.2") who = '<button type="button" class="sup-badge" data-testid="supervisor-badge">1.2</button>';
+  if (matchedAdmin) who = '<button type="button" class="sup-badge" data-testid="supervisor-badge">' + esc(matchedAdmin) + "</button>";
   else if (bound) who = '<div class="who"><span class="who-btn static" data-testid="identity"><span class="who-name">' + esc(bound) + "</span></span></div>";
   header.innerHTML = '<div class="top"><h1>CS 交接板</h1><div class="tools">' + who + "</div></div>";
   var html = "";
@@ -809,7 +822,7 @@
   document.body.dataset.hydrated = "1";
   document.body.dataset.loading = "0";
   document.body.dataset.demo = "0";
-  if (bound === "1.2") document.body.dataset.admin = "1";
+  if (matchedAdmin) document.body.dataset.admin = "1";
   window.__paintSinceNav = performance.now();
 })();
 </script>
@@ -819,7 +832,8 @@ const DEFAULT_API_URL = (document.querySelector('meta[name="handover-api"]') || 
 const DEMO_PIN = "8888";
 const DEMO_STAFF = ["Alex", "Sam", "Jamie"];
 const DEMO_SITES = ["Site A", "Site B", "Site C"];
-const ADMIN_AUTHOR = "1.2";
+const DEFAULT_ADMINS = ["1.2"];
+const DEMO_ADMINS = ["1.2", "SS", "KK"];
 const TYPES = ["reminder", "notice", "handover"];
 const LS_API = "cs-handover-api-url";
 const LS_API_SET = "cs-handover-api-set";
@@ -848,9 +862,10 @@ const state = {
   bootMessage: "",
   archiveQuery: "",
   tgBound: false,
-  tgSupervisor: false
+  tgSupervisor: false,
+  pendingAdmin: ""
 };
-let store = { settings: { staff: DEMO_STAFF.slice(), sites: DEMO_SITES.slice(), spreadsheetUrl: "", tg_bindings: {} }, items: [] };
+let store = { settings: { staff: DEMO_STAFF.slice(), sites: DEMO_SITES.slice(), admins: DEMO_ADMINS.slice(), spreadsheetUrl: "", tg_bindings: {} }, items: [] };
 let queue = Promise.resolve();
 let busy = false;
 let pinBuffer = "";
@@ -935,6 +950,7 @@ function persistCache() {
     settings: {
       staff: store.settings.staff,
       sites: store.settings.sites,
+      admins: (store.settings.admins && store.settings.admins.length) ? store.settings.admins.slice() : DEFAULT_ADMINS.slice(),
       spreadsheetUrl: store.settings.spreadsheetUrl || "",
       tg_bindings: store.settings.tg_bindings || {}
     },
@@ -1096,7 +1112,7 @@ function haptic(kind) {
 function seedDemo() {
   const ago = (hours) => new Date(Date.now() - hours * 3600000).toISOString();
   return {
-    settings: { staff: DEMO_STAFF.slice(), sites: DEMO_SITES.slice(), spreadsheetUrl: "", tg_bindings: {} },
+    settings: { staff: DEMO_STAFF.slice(), sites: DEMO_SITES.slice(), admins: DEMO_ADMINS.slice(), spreadsheetUrl: "", tg_bindings: {} },
     items: [
       { id: "seed-reminder", created_at: ago(2), type: "reminder", site: "", shift: "", author: "主管", content: "开工先核对未完成事项。有一笔待确认，处理前先在群里 @ 主管。", pinned: true, status: "open", read_by: ["Sam"], resolved_by: "" },
       { id: "seed-notice", created_at: ago(5), type: "notice", site: "Site A", shift: "", author: "主管", content: "今晚起统一用新话术回复到账查询，不要私自发截图。", pinned: true, status: "open", read_by: ["Alex"], resolved_by: "" },
@@ -1108,7 +1124,10 @@ function seedDemo() {
 function loadDemo() {
   try {
     const parsed = JSON.parse(lsGet(DEMO_KEY) || "");
-    if (parsed && Array.isArray(parsed.items) && parsed.settings) return parsed;
+    if (parsed && Array.isArray(parsed.items) && parsed.settings) {
+      if (!parsed.settings.admins) parsed.settings.admins = DEMO_ADMINS.slice();
+      return parsed;
+    }
   } catch (err) {}
   const seed = seedDemo();
   lsSet(DEMO_KEY, JSON.stringify(seed));
@@ -1149,9 +1168,11 @@ function normalizeBindings(raw) {
 }
 function normalizeSettings(raw) {
   const settings = raw || {};
+  const adminSource = settings.admins != null ? settings.admins : settings.admin_list;
   return {
     staff: asList(settings.staff, DEMO_STAFF),
     sites: asList(settings.sites, DEMO_SITES),
+    admins: asList(adminSource, DEFAULT_ADMINS),
     spreadsheetUrl: typeof settings.spreadsheetUrl === "string" ? settings.spreadsheetUrl : "",
     tg_bindings: normalizeBindings(settings.tg_bindings)
   };
@@ -1205,13 +1226,14 @@ function applyTelegramIdentity() {
     return;
   }
   const bound = String((store.settings.tg_bindings || {})[tgId] || "").trim();
-  if (bound === ADMIN_AUTHOR) {
+  const adminName = canonicalAdmin(bound);
+  if (adminName) {
     state.tgBound = true;
     state.tgSupervisor = true;
     state.admin = true;
-    state.me = ADMIN_AUTHOR;
+    state.me = adminName;
     state.meMenu = false;
-    lsSet(LS_ME, ADMIN_AUTHOR);
+    lsSet(LS_ME, adminName);
   } else if (bound) {
     state.tgBound = true;
     state.tgSupervisor = false;
@@ -1232,17 +1254,61 @@ function applyTelegramIdentity() {
     ssDel(SS_PIN);
   }
 }
+function adminNames() {
+  const list = store.settings && store.settings.admins;
+  return list && list.length ? list : DEFAULT_ADMINS.slice();
+}
+function adminsOf(data) {
+  const settings = (data && data.settings) || {};
+  if (settings.admins && settings.admins.length) return settings.admins;
+  return DEFAULT_ADMINS.slice();
+}
+function canonicalAdmin(name, admins) {
+  const list = admins || adminNames();
+  const key = String(name || "").trim().toLowerCase();
+  if (!key) return "";
+  const found = list.find((item) => String(item).trim().toLowerCase() === key);
+  return found || "";
+}
+function isAdminName(name, admins) {
+  return Boolean(canonicalAdmin(name, admins));
+}
+function actingAdminName() {
+  return canonicalAdmin(state.me) || adminNames()[0] || DEFAULT_ADMINS[0];
+}
+function boundAdminName(data, body) {
+  const tgId = String((body && body.tg_id) || "").trim();
+  if (!tgId) return "";
+  const bindings = ((data || {}).settings || {}).tg_bindings || {};
+  return canonicalAdmin(bindings[tgId], adminsOf(data));
+}
+function adminActor(data, body, given) {
+  const admins = adminsOf(data);
+  const boundAdmin = boundAdminName(data, body);
+  const raw = String(given || "").trim();
+  const givenAdmin = canonicalAdmin(raw, admins);
+  if (boundAdmin && (!raw || givenAdmin)) return boundAdmin;
+  if (givenAdmin) return givenAdmin;
+  if (!raw) return admins[0] || DEFAULT_ADMINS[0];
+  return raw;
+}
+function archiveStaff(settings) {
+  const staff = (settings && settings.staff) || [];
+  const admins = (settings && settings.admins && settings.admins.length) ? settings.admins : DEFAULT_ADMINS;
+  return staff.filter((name) => !isAdminName(name, admins));
+}
 function demoAdminOk(data, body) {
   if (String(body.pin || "") === DEMO_PIN) return true;
   const tgId = String(body.tg_id || "").trim();
   if (!tgId) return false;
-  return String(((data.settings && data.settings.tg_bindings) || {})[tgId] || "") === ADMIN_AUTHOR;
+  const bound = String(((data.settings && data.settings.tg_bindings) || {})[tgId] || "");
+  return isAdminName(bound, adminsOf(data));
 }
 function demoIdentityOk(data, body, staff) {
   const tgId = String(body.tg_id || "").trim();
   if (!tgId) return true;
   const bound = String(((data.settings && data.settings.tg_bindings) || {})[tgId] || "");
-  if (!bound || bound === ADMIN_AUTHOR) return true;
+  if (!bound || isAdminName(bound, adminsOf(data))) return true;
   return sameStaff(bound, staff);
 }
 function cleanAssignee(value, author, staff) {
@@ -1396,12 +1462,14 @@ function reduce(data, body) {
   if (action === "bind_tg") {
     const tgId = String(body.tg_id || "").trim();
     if (!tgId) return { ok: false, error: "缺少 Telegram 身份" };
-    const staff = String(body.staff || "").trim();
-    if (staff === ADMIN_AUTHOR) {
+    let staff = String(body.staff || "").trim();
+    const adminName = canonicalAdmin(staff, adminsOf(data));
+    if (adminName) {
       if (String(body.pin || "") !== DEMO_PIN) return { ok: false, error: "PIN 不正确" };
+      staff = adminName;
     } else if (!data.settings.staff.includes(staff)) return { ok: false, error: "请选择客服" };
     const current = data.settings.tg_bindings[tgId];
-    if (current && current !== staff) return { ok: false, error: "这个 Telegram 已绑定" };
+    if (current && !sameStaff(current, staff)) return { ok: false, error: "这个 Telegram 已绑定" };
     data.settings.tg_bindings[tgId] = staff;
     return { ok: true };
   }
@@ -1427,11 +1495,13 @@ function reduce(data, body) {
     let assignee = "";
     if (type === "handover") {
       if (!author) return { ok: false, error: "请先选择你的名字" };
-      if (author !== ADMIN_AUTHOR && !data.settings.staff.includes(author)) return { ok: false, error: "请选择客服" };
+      const handoverAdmin = canonicalAdmin(author, adminsOf(data));
+      if (handoverAdmin) author = handoverAdmin;
+      else if (!data.settings.staff.includes(author)) return { ok: false, error: "请选择客服" };
       if (!demoIdentityOk(data, body, author)) return { ok: false, error: "身份不匹配" };
       assignee = cleanAssignee(body.assignee, author, data.settings.staff);
       if (assignee === null) return { ok: false, error: "交接对象不正确" };
-    } else if (!author) author = ADMIN_AUTHOR;
+    } else author = adminActor(data, body, author);
     if (author.length > 40) return { ok: false, error: "名字不正确" };
     const link = cleanLink(body.link);
     if (body.link && String(body.link).trim() && link === null) return { ok: false, error: "链接不正确" };
@@ -1461,16 +1531,17 @@ function reduce(data, body) {
     const added = at < 0;
     if (at >= 0) item.read_by.splice(at, 1);
     else item.read_by.push(staff);
-    autoArchiveOnRead(item, staff, data.settings.staff, added);
+    autoArchiveOnRead(item, staff, archiveStaff(data.settings), added);
     return { ok: true, item: Object.assign({}, item, { read_by: item.read_by.slice() }) };
   }
   if (action === "toggle_resolve") {
     const admin = demoAdminOk(data, body);
-    const staff = String(body.staff || "").trim();
-    if (!demoIdentityOk(data, body, staff || ADMIN_AUTHOR)) return { ok: false, error: "身份不匹配" };
+    const rawStaff = String(body.staff || "").trim();
+    const staff = adminActor(data, body, rawStaff);
+    if (!demoIdentityOk(data, body, staff)) return { ok: false, error: "身份不匹配" };
     if (item.type !== "handover" && !admin) return { ok: false, error: "只有主管可以处理" };
-    if (item.type === "handover" && !admin && !staff) return { ok: false, error: "请先选择你的名字" };
-    if (item.type === "handover" && item.assignee && !admin && !sameStaff(staff, item.assignee)) {
+    if (item.type === "handover" && !admin && !rawStaff) return { ok: false, error: "请先选择你的名字" };
+    if (item.type === "handover" && item.assignee && !admin && !sameStaff(rawStaff, item.assignee)) {
       const seen = item.read_by.some((name) => sameStaff(name, item.assignee));
       if (!seen) return { ok: false, error: "等交接对象看过再归档" };
     }
@@ -1851,7 +1922,7 @@ function searchHtml() {
   return '<div class="archive-search"><input id="archive-search" data-testid="archive-search" type="search" enterkeyhint="search" autocomplete="off" placeholder="🔍 搜索历史记录（内容、作者、日期）..." value="' + esc(query) + '"><button type="button" class="search-clear" data-action="clear-search" data-testid="archive-clear" aria-label="清除搜索"' + (query ? "" : " hidden") + ">×</button></div>";
 }
 function whoHtml() {
-  if (state.tgSupervisor) return '<button type="button" class="sup-badge" data-action="admin" data-testid="supervisor-badge">1.2</button>';
+  if (state.tgSupervisor) return '<button type="button" class="sup-badge" data-action="admin" data-testid="supervisor-badge">' + esc(actingAdminName()) + "</button>";
   if (tgLockedStaff() || (inTelegram() && state.hydrated && !state.tgBound)) {
     const name = state.tgBound ? (state.me || "已绑定") : "未绑定";
     return '<div class="who"><span class="who-btn static" data-testid="identity"><span class="av c' + colorIndex(name) + '">' + esc(initial(name)) + '</span><span class="who-name">' + esc(name) + "</span></span></div>";
@@ -1986,6 +2057,7 @@ function closeModal() {
   modal.dataset.editing = "";
   state.modalOpen = false;
   state.afterPin = "";
+  state.pendingAdmin = "";
   editingId = "";
   draftImage = null;
   keptImageUrl = "";
@@ -2098,7 +2170,7 @@ function openComposer(type, source) {
 function openPin() {
   pinBuffer = "";
   const hint = state.demo ? '<p class="hint">演示模式 PIN：8888</p>' : '<p class="hint">输入 4 位主管 PIN</p>';
-  const title = state.afterPin === "bind-admin" ? "绑定主管" : "主管";
+  const title = state.afterPin === "bind-admin" ? ("绑定主管" + (state.pendingAdmin ? " · " + esc(state.pendingAdmin) : "")) : "主管";
   showModal('<div class="sheet" data-testid="pin-modal"><div class="handle"></div><div class="sheet-head"><div><h2 id="modal-title">' + title + '</h2>' + hint + '</div><button type="button" class="x" data-action="close" aria-label="关闭">×</button></div><div class="sheet-body"><div id="pin-box" class="pin-box"><div id="pin-dots" class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div><input id="pin-entry" class="pin-capture" inputmode="numeric" autocomplete="off" maxlength="4" aria-label="4 位主管 PIN"></div><p id="pin-error" class="pin-error" data-testid="pin-error" role="alert"></p><div class="pad">' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => '<button type="button" data-action="pin-key" data-key="' + n + '" data-testid="pin-key-' + n + '">' + n + "</button>").join("") + '<span></span><button type="button" data-action="pin-key" data-key="0" data-testid="pin-key-0">0</button><button type="button" class="back" data-action="pin-key" data-key="back" data-testid="pin-key-back" aria-label="删除">删除</button></div></div></div>', "pin");
 }
 function openSettings() {
@@ -2112,14 +2184,22 @@ function openAdmin() {
 }
 function openBind() {
   const people = store.settings.staff.map((name) => '<button type="button" data-action="bind-staff" data-staff="' + esc(name) + '" data-testid="bind-' + esc(name) + '">' + esc(name) + "</button>").join("");
-  showModal('<div class="sheet" data-testid="bind-modal"><div class="handle"></div><div class="sheet-head"><div><h2 id="modal-title">绑定你的身份</h2><p class="sub">选一次就固定在这个 Telegram，之后不能自己更换。</p></div></div><div class="sheet-body"><div class="menu-list">' + people + '<button type="button" class="subtle" data-action="bind-admin" data-testid="bind-admin">我是主管（1.2）</button></div></div></div>', "bind");
+  const supervisors = adminNames().map((name) => '<button type="button" class="subtle" data-action="bind-admin" data-staff="' + esc(name) + '" data-testid="bind-admin">我是主管 · ' + esc(name) + "</button>").join("");
+  showModal('<div class="sheet" data-testid="bind-modal"><div class="handle"></div><div class="sheet-head"><div><h2 id="modal-title">绑定你的身份</h2><p class="sub">选一次就固定在这个 Telegram，之后不能自己更换。</p></div></div><div class="sheet-body"><div class="menu-list">' + people + supervisors + "</div></div></div>", "bind");
 }
 function openBindings() {
   const map = store.settings.tg_bindings || {};
   const keys = Object.keys(map);
-  const rows = keys.length
-    ? keys.map((id) => '<div class="bind-row"><div><strong>' + esc(map[id]) + "</strong><span>" + esc(id) + '</span></div><button type="button" data-action="unbind-tg" data-tg="' + esc(id) + '" data-testid="unbind-tg">解绑</button></div>').join("")
-    : '<p class="hint">还没有绑定</p>';
+  const row = (id) => {
+    const label = canonicalAdmin(map[id]) || map[id];
+    return '<div class="bind-row" data-testid="binding-row" data-name="' + esc(label) + '"><div><strong>' + esc(label) + "</strong><span>" + esc(id) + '</span></div><button type="button" data-action="unbind-tg" data-tg="' + esc(id) + '" data-testid="unbind-tg">解绑</button></div>';
+  };
+  const supervisors = keys.filter((id) => isAdminName(map[id]));
+  const staff = keys.filter((id) => !isAdminName(map[id]));
+  let rows = "";
+  if (supervisors.length) rows += '<p class="hint">主管</p>' + supervisors.map(row).join("");
+  if (staff.length) rows += '<p class="hint">客服</p>' + staff.map(row).join("");
+  if (!rows) rows = '<p class="hint">还没有绑定</p>';
   showModal('<div class="sheet" data-testid="bindings-modal"><div class="handle"></div><div class="sheet-head"><div><h2 id="modal-title">成员绑定管理</h2><p class="sub">有人换了 Telegram，就在这里解绑。</p></div><button type="button" class="x" data-action="admin" aria-label="返回">×</button></div><div class="sheet-body">' + rows + "</div></div>", "bindings");
 }
 function maybePromptBind() {
@@ -2181,7 +2261,7 @@ async function bindTelegram(staff, pin) {
   await commit(payload);
   applyTelegramIdentity();
   closeModal();
-  toast(staff === ADMIN_AUTHOR ? "已绑定主管" : "已绑定 " + staff);
+  toast(isAdminName(staff) ? ("已绑定主管 · " + staff) : ("已绑定 " + staff));
   haptic("ok");
   render();
 }
@@ -2198,7 +2278,7 @@ async function submitPin(pin) {
   if (state.afterPin === "bind-admin") {
     busy = true;
     try {
-      await bindTelegram(ADMIN_AUTHOR, pin);
+      await bindTelegram(state.pendingAdmin || adminNames()[0] || "", pin);
       pinFails = 0;
     } catch (err) {
       pinFails += 1;
@@ -2258,7 +2338,7 @@ function publish() {
   const content = (document.getElementById("composer-content").value || "").trim();
   const site = canonicalSite(chosen("site"));
   const shift = "";
-  const author = editing ? editing.author : (type === "handover" ? (state.me || "") : ADMIN_AUTHOR);
+  const author = editing ? editing.author : (type === "handover" ? (state.me || "") : actingAdminName());
   const assignee = type === "handover" ? (chosen("assignee") || "") : "";
   const pinOn = document.querySelector('#modal [data-group="pinned"][aria-pressed="true"]') != null;
   const pinned = editing
@@ -2569,6 +2649,7 @@ function onClick(event) {
     if (state.tgSupervisor || state.admin) { openAdmin(); return; }
     if (tgLockedStaff()) return;
     state.afterPin = "";
+    state.pendingAdmin = "";
     openPin();
     return;
   }
@@ -2580,6 +2661,7 @@ function onClick(event) {
   }
   if (action === "bind-admin") {
     state.afterPin = "bind-admin";
+    state.pendingAdmin = btn.dataset.staff || adminNames()[0] || "";
     openPin();
     return;
   }
@@ -2589,7 +2671,7 @@ function onClick(event) {
     return;
   }
   if (action === "bind" || action === "open-settings") {
-    if (!state.admin) { state.afterPin = "settings"; openPin(); return; }
+    if (!state.admin) { state.afterPin = "settings"; state.pendingAdmin = ""; openPin(); return; }
     openSettings();
     return;
   }
@@ -2693,7 +2775,7 @@ function markRead(id, staff) {
     const added = at < 0;
     if (at >= 0) item.read_by.splice(at, 1);
     else item.read_by.push(name);
-    archived = autoArchiveOnRead(item, name, store.settings.staff, added);
+    archived = autoArchiveOnRead(item, name, archiveStaff(store.settings), added);
   }, { action: "toggle_read", id: id, staff: name });
   if (archived) toast("已读，已自动归档");
 }
@@ -2703,7 +2785,7 @@ function markResolve(id, fromAdminLine) {
   if (fromAdminLine && !state.admin) return;
   if (item.type !== "handover" && !state.admin) { toast("只有主管可以处理这条"); return; }
   if (item.type === "handover" && !fromAdminLine && !state.admin && !state.me) { state.meMenu = true; toast("请先选择你的名字"); render(); return; }
-  const staff = fromAdminLine ? ADMIN_AUTHOR : (state.me || "");
+  const staff = fromAdminLine ? actingAdminName() : (state.me || "");
   optimisticCommit(id, (row) => {
     if (row.status === "resolved") {
       row.status = "open";
