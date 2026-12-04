@@ -10,10 +10,14 @@
  * 4. Copy the URL ending in /exec.
  * 5. Paste it into handover.html DEFAULT_API_URL, or bind it in 主管模式.
  * 6. Change the pin in the settings sheet (default 8888) to your own 4 digits.
+ * 7. Optional: add settings key admin_list, a comma-separated supervisor list.
+ *    When the key is missing it defaults to 1.2. Every name shares that pin.
+ *    Example: 1.2,SS,KK
  *
  * The web app is readable by anyone with the URL. The PIN, or a Telegram
- * account bound to 1.2, guards reminders, notices, pin, delete, and edits.
- * A bound CS account can only act as that person.
+ * account bound to any name in admin_list, guards reminders, notices, pin,
+ * delete, and edits. A bound CS account can only act as that person.
+ * Supervisors are not part of the staff auto-archive set.
  *
  * POST must use Content-Type: text/plain;charset=utf-8 so browsers skip CORS preflight.
  *
@@ -23,9 +27,10 @@
 var HEADERS = ["id", "created_at", "type", "site", "shift", "author", "content", "pinned", "status", "read_by", "resolved_by", "link", "image_url", "assignee"];
 var DEFAULT_STAFF = ["Alex", "Sam", "Jamie"];
 var DEFAULT_SITES = ["Site A", "Site B", "Site C"];
+var DEFAULT_ADMINS = ["1.2"];
 var DEFAULT_PIN = "8888";
-var SNAPSHOT_CACHE_KEY = "handover_snapshot_v1";
-var SETTINGS_CACHE_KEY = "handover_settings_v1";
+var SNAPSHOT_CACHE_KEY = "handover_snapshot_v2";
+var SETTINGS_CACHE_KEY = "handover_settings_v2";
 var CACHE_SECONDS = 180;
 var settingsMapMemo_ = null;
 var itemRows_ = {};
@@ -95,12 +100,14 @@ function addItem_(body) {
   var assignee = "";
   if (type === "handover") {
     if (!author) return { ok: false, error: "请先选择你的名字" };
-    if (author !== "1.2" && settings.staff.indexOf(author) < 0) return { ok: false, error: "请选择客服" };
+    var handoverAdmin = canonicalAdmin_(author, settings);
+    if (handoverAdmin) author = handoverAdmin;
+    else if (settings.staff.indexOf(author) < 0) return { ok: false, error: "请选择客服" };
     if (!identityOk_(body, author)) return { ok: false, error: "身份不匹配" };
     assignee = cleanAssignee_(body.assignee, author, settings.staff);
     if (assignee === null) return { ok: false, error: "交接对象不正确" };
-  } else if (!author) {
-    author = "1.2";
+  } else {
+    author = adminActor_(body, author);
   }
   if (author.length > 40) return { ok: false, error: "名字不正确" };
   var link = cleanLink_(body.link);
@@ -179,7 +186,7 @@ function readByHas_(item, name) {
 }
 
 function allStaffRead_(item) {
-  var staffList = currentSettings_().staff || [];
+  var staffList = archiveStaff_(currentSettings_());
   if (!staffList.length) return false;
   for (var i = 0; i < staffList.length; i++) if (!readByHas_(item, staffList[i])) return false;
   return true;
@@ -218,11 +225,12 @@ function toggleResolve_(body) {
   var item = find_(items, body.id);
   if (!item) return { ok: false, error: "找不到这条" };
   var admin = adminOk_(body);
-  var staff = String(body.staff || "").trim();
-  if (!identityOk_(body, staff || "1.2")) return { ok: false, error: "身份不匹配" };
+  var rawStaff = String(body.staff || "").trim();
+  var staff = adminActor_(body, rawStaff);
+  if (!identityOk_(body, staff)) return { ok: false, error: "身份不匹配" };
   if (item.type !== "handover" && !admin) return { ok: false, error: "只有主管可以处理" };
-  if (item.type === "handover" && !admin && !staff) return { ok: false, error: "请先选择你的名字" };
-  if (item.type === "handover" && item.assignee && !admin && !sameAuthor_(staff, item.assignee)) {
+  if (item.type === "handover" && !admin && !rawStaff) return { ok: false, error: "请先选择你的名字" };
+  if (item.type === "handover" && item.assignee && !admin && !sameAuthor_(rawStaff, item.assignee)) {
     var seen = false;
     for (var r = 0; r < item.read_by.length; r++) if (sameAuthor_(item.read_by[r], item.assignee)) seen = true;
     if (!seen) return { ok: false, error: "等交接对象看过再归档" };
@@ -269,9 +277,53 @@ function boundName_(body) {
   return String(bindings[tgId] || "").trim();
 }
 
+function adminList_(settings) {
+  var list = (settings || currentSettings_()).admins;
+  if (!list || !list.length) return DEFAULT_ADMINS.slice();
+  return list;
+}
+
+function canonicalAdmin_(name, settings) {
+  var list = adminList_(settings);
+  var key = String(name || "").trim().toLowerCase();
+  if (!key) return "";
+  for (var i = 0; i < list.length; i++) {
+    if (String(list[i] || "").trim().toLowerCase() === key) return String(list[i]).trim();
+  }
+  return "";
+}
+
+function isAdminName_(name, settings) {
+  return canonicalAdmin_(name, settings) !== "";
+}
+
+function adminActor_(body, given) {
+  var settings = currentSettings_();
+  var boundAdmin = canonicalAdmin_(boundName_(body), settings);
+  var raw = String(given || "").trim();
+  var givenAdmin = canonicalAdmin_(raw, settings);
+  if (boundAdmin && (!raw || givenAdmin)) return boundAdmin;
+  if (givenAdmin) return givenAdmin;
+  if (!raw) {
+    var list = adminList_(settings);
+    return list.length ? list[0] : DEFAULT_ADMINS[0];
+  }
+  return raw;
+}
+
+function archiveStaff_(settings) {
+  var source = settings || currentSettings_();
+  var staff = source.staff || [];
+  var out = [];
+  for (var i = 0; i < staff.length; i++) {
+    if (!isAdminName_(staff[i], source)) out.push(staff[i]);
+  }
+  return out;
+}
+
 function adminOk_(body) {
   if (pinOk_(body && body.pin)) return true;
-  return boundName_(body) === "1.2";
+  return isAdminName_(boundName_(body));
 }
 
 function sameAuthor_(a, b) {
@@ -282,7 +334,7 @@ function sameAuthor_(a, b) {
 
 function identityOk_(body, staff) {
   var bound = boundName_(body);
-  if (!bound || bound === "1.2") return true;
+  if (!bound || isAdminName_(bound)) return true;
   return sameAuthor_(bound, staff);
 }
 
@@ -321,13 +373,15 @@ function bindTg_(body) {
   if (!tgId || tgId.length > 40) return { ok: false, error: "缺少 Telegram 身份" };
   var staff = String(body.staff || "").trim();
   var settings = currentSettings_();
-  if (staff === "1.2") {
+  var adminName = canonicalAdmin_(staff, settings);
+  if (adminName) {
     if (!pinOk_(body.pin)) return { ok: false, error: "PIN 不正确" };
+    staff = adminName;
   } else if (settings.staff.indexOf(staff) < 0) {
     return { ok: false, error: "请选择客服" };
   }
   var bindings = settings.tg_bindings;
-  if (bindings[tgId] && bindings[tgId] !== staff) return { ok: false, error: "这个 Telegram 已绑定" };
+  if (bindings[tgId] && !sameAuthor_(bindings[tgId], staff)) return { ok: false, error: "这个 Telegram 已绑定" };
   bindings[tgId] = staff;
   saveBindings_(bindings);
   return snapshot_();
@@ -357,6 +411,7 @@ function snapshot_() {
     settings: {
       staff: settings.staff,
       sites: settings.sites,
+      admins: settings.admins,
       spreadsheetUrl: spreadsheet_().getUrl(),
       tg_bindings: settings.tg_bindings || {}
     },
@@ -372,6 +427,7 @@ function currentSettings_() {
     pin: String(map.pin || DEFAULT_PIN).trim() || DEFAULT_PIN,
     staff: splitList_(map.staff, DEFAULT_STAFF),
     sites: splitList_(map.sites, DEFAULT_SITES),
+    admins: splitList_(map.admin_list, DEFAULT_ADMINS),
     tg_bindings: parseBindings_(map.tg_bindings)
   };
 }
@@ -395,7 +451,7 @@ function loadSettingsFromSheet_(sheet) {
     var key = String(values[i][0] || "").trim();
     if (key) map[key] = values[i][1];
   }
-  var defaults = { pin: DEFAULT_PIN, staff: DEFAULT_STAFF.join(", "), sites: DEFAULT_SITES.join(", ") };
+  var defaults = { pin: DEFAULT_PIN, staff: DEFAULT_STAFF.join(", "), sites: DEFAULT_SITES.join(", "), admin_list: DEFAULT_ADMINS.join(",") };
   var missing = false;
   Object.keys(defaults).forEach(function (key) {
     if (map[key] == null || String(map[key]).trim() === "") {
@@ -408,7 +464,8 @@ function loadSettingsFromSheet_(sheet) {
 }
 
 function writeSettingsMap_(sheet, map) {
-  var keys = ["pin", "staff", "sites", "tg_bindings"];
+  if (map.admin_list == null || String(map.admin_list).trim() === "") map.admin_list = DEFAULT_ADMINS.join(",");
+  var keys = ["pin", "staff", "sites", "admin_list", "tg_bindings"];
   var rows = [["key", "value"]];
   keys.forEach(function (key) { rows.push([key, map[key] == null ? "" : String(map[key])]); });
   sheet.getRange(1, 1, rows.length, 2).setValues(rows);
