@@ -967,6 +967,8 @@ function persistCache() {
       status: item.status,
       read_by: item.read_by,
       resolved_by: item.resolved_by,
+      resolved_at: item.resolved_at == null ? "" : item.resolved_at,
+      updated_at: item.updated_at == null ? "" : item.updated_at,
       link: item.link || "",
       image_url: String(item.image_url || "").indexOf("data:") === 0 ? "" : (item.image_url || "")
     })),
@@ -1070,6 +1072,80 @@ function formatStamp(iso) {
   if (y === now.y && m === now.m && d === now.d) return hm;
   return m + "月" + d + "日 " + hm;
 }
+function keepStamp(value) {
+  if (value == null || value === "") return "";
+  if (typeof value === "number") return Number.isFinite(value) ? value : "";
+  if (value instanceof Date) {
+    const time = value.getTime();
+    return Number.isFinite(time) ? value.toISOString() : "";
+  }
+  return String(value);
+}
+function finiteEpochMs(value) {
+  if (!Number.isFinite(value)) return NaN;
+  if (value >= 1e9 && value < 1e12) return value * 1000;
+  return value;
+}
+function wallClockMs(year, month, day, hour, minute, second, fraction) {
+  const y = Number(year);
+  const mo = Number(month);
+  const d = Number(day);
+  const h = Number(hour);
+  const mi = Number(minute);
+  const s = second == null || second === "" ? 0 : Number(second);
+  const frac = fraction ? Number(String(fraction).slice(0, 3).padEnd(3, "0")) : 0;
+  if (![y, mo, d, h, mi, s, frac].every(Number.isFinite)) return NaN;
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h < 0 || h > 23 || mi < 0 || mi > 59 || s < 0 || s > 59) return NaN;
+  const ms = Date.UTC(y, mo - 1, d, h - 8, mi, s, frac);
+  if (!Number.isFinite(ms)) return NaN;
+  const check = new Date(ms + 8 * 3600000);
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d || check.getUTCHours() !== h) return NaN;
+  return ms;
+}
+function parseSortTime(value) {
+  if (value instanceof Date) {
+    const time = value.getTime();
+    return Number.isFinite(time) ? time : NaN;
+  }
+  if (typeof value === "number") return finiteEpochMs(value);
+  if (value == null || value === "") return NaN;
+  const text = String(value).trim();
+  if (!text) return NaN;
+  if (/^[+-]?\d+(?:\.\d+)?$/.test(text)) return finiteEpochMs(Number(text));
+  const wall = text.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?$/);
+  if (wall) return wallClockMs(wall[1], wall[2], wall[3], wall[4], wall[5], wall[6], wall[7]);
+  const day = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (day) return wallClockMs(day[1], day[2], day[3], 0, 0, 0, 0);
+  const parsed = Date.parse(text.indexOf(" ") >= 0 ? text.replace(" ", "T") : text);
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
+function hasSortTime(value) {
+  return Number.isFinite(parseSortTime(value));
+}
+function archiveSortTime(item) {
+  const resolved = parseSortTime(item && item.resolved_at);
+  if (Number.isFinite(resolved)) return resolved;
+  const updated = parseSortTime(item && item.updated_at);
+  const created = parseSortTime(item && item.created_at);
+  const hasUpdated = Number.isFinite(updated);
+  const hasCreated = Number.isFinite(created);
+  if (hasUpdated && hasCreated) return updated > created ? updated : created;
+  if (hasUpdated) return updated;
+  if (hasCreated) return created;
+  return NaN;
+}
+function compareArchive(a, b) {
+  const left = archiveSortTime(a);
+  const right = archiveSortTime(b);
+  const leftOk = Number.isFinite(left);
+  const rightOk = Number.isFinite(right);
+  if (leftOk !== rightOk) return leftOk ? -1 : 1;
+  if (leftOk && left !== right) return right - left;
+  const leftId = String(a && a.id || "");
+  const rightId = String(b && b.id || "");
+  if (leftId === rightId) return 0;
+  return leftId < rightId ? 1 : -1;
+}
 function sameStaff(a, b) {
   const left = String(a || "").trim().toLowerCase();
   const right = String(b || "").trim().toLowerCase();
@@ -1151,6 +1227,8 @@ function normalizeItem(raw) {
     status: raw.status === "resolved" ? "resolved" : "open",
     read_by: unique(read.map((name) => String(name).trim()).filter(Boolean)),
     resolved_by: String(raw.resolved_by || "").trim(),
+    resolved_at: keepStamp(raw.resolved_at),
+    updated_at: keepStamp(raw.updated_at),
     link: String(raw.link || "").trim(),
     image_url: String(raw.image_url || "").trim(),
     uploading: raw.uploading === true
@@ -1326,6 +1404,7 @@ function desireOf(item) {
   return {
     status: item.status,
     resolved_by: item.resolved_by,
+    resolved_at: item.resolved_at == null ? "" : item.resolved_at,
     read_by: item.read_by.slice(),
     pinned: item.pinned
   };
@@ -1333,6 +1412,7 @@ function desireOf(item) {
 function applyDesire(item, desire) {
   item.status = desire.status;
   item.resolved_by = desire.resolved_by;
+  item.resolved_at = desire.resolved_at == null ? "" : desire.resolved_at;
   item.read_by = desire.read_by.slice();
   item.pinned = desire.pinned;
 }
@@ -1424,8 +1504,18 @@ function absorbResult(result, previousId) {
 function adopt(data) {
   const flying = uploads.slice();
   const adds = inflightAdds.slice();
+  const priorResolved = {};
+  store.items.forEach((item) => {
+    if (item && item.id && hasSortTime(item.resolved_at)) priorResolved[item.id] = item.resolved_at;
+  });
   store.settings = normalizeSettings(data && data.settings);
-  store.items = (Array.isArray(data && data.items) ? data.items : []).map(normalizeItem).filter((item) => item.id && TYPES.includes(item.type));
+  store.items = (Array.isArray(data && data.items) ? data.items : []).map((raw) => {
+    const item = normalizeItem(raw);
+    if (item.status === "resolved" && !hasSortTime(item.resolved_at) && Object.prototype.hasOwnProperty.call(priorResolved, item.id)) {
+      item.resolved_at = priorResolved[item.id];
+    }
+    return item;
+  }).filter((item) => item.id && TYPES.includes(item.type));
   Object.keys(inflightDeletes).forEach((id) => {
     store.items = store.items.filter((row) => row.id !== id);
   });
@@ -1548,9 +1638,11 @@ function reduce(data, body) {
     if (item.status === "resolved") {
       item.status = "open";
       item.resolved_by = "";
+      item.resolved_at = "";
     } else {
       item.status = "resolved";
       item.resolved_by = staff || "主管";
+      item.resolved_at = new Date().toISOString();
       if (staff && !/[,，]/.test(staff) && !item.read_by.includes(staff)) item.read_by.push(staff);
     }
     return { ok: true };
@@ -1843,6 +1935,7 @@ function autoArchiveOnRead(item, staff, staffList, added) {
   item.status = "resolved";
   item.resolved_by = staff;
   item.pinned = false;
+  item.resolved_at = new Date().toISOString();
   return true;
 }
 function readMarkIcon() {
@@ -1955,7 +2048,8 @@ function feedHtml() {
   if (state.error && !store.items.length) {
     return '<div class="empty-state" data-testid="error"><strong>暂时读不到交接板</strong><p>' + esc(state.error) + '</p><button type="button" class="act-btn go" data-action="refresh" data-testid="retry">重试</button> <button type="button" class="text-btn" data-action="open-settings">检查连接</button></div>';
   }
-  const list = ordered(visibleItems());
+  const visible = visibleItems();
+  const list = state.view === "archived" ? visible.slice().sort(compareArchive) : ordered(visible);
   if (!list.length) {
     let title = "没有进行中的事项";
     let copy = "下一班要看的内容，会排在这里。";
@@ -2790,9 +2884,11 @@ function markResolve(id, fromAdminLine) {
     if (row.status === "resolved") {
       row.status = "open";
       row.resolved_by = "";
+      row.resolved_at = "";
     } else {
       row.status = "resolved";
       row.resolved_by = staff || "主管";
+      row.resolved_at = new Date().toISOString();
       if (staff && !row.read_by.includes(staff)) row.read_by.push(staff);
     }
   }, { action: "toggle_resolve", id: id, staff: staff, pin: state.admin ? state.pin : "" });
