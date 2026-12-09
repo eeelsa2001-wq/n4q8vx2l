@@ -1407,7 +1407,9 @@ function memberList(settings) {
   return names;
 }
 function otherMembers(author) {
-  return memberList(store.settings).filter((name) => !sameStaff(name, author));
+  // Assignees stay on the CS staff list. Sales are not choices.
+  const staff = Array.isArray(store.settings.staff) ? store.settings.staff : [];
+  return staff.filter((name) => name && !sameStaff(name, author) && !isAdminName(name) && !isSalesName(name));
 }
 function demoAdminOk(data, body) {
   if (String(body.pin || "") === DEMO_PIN) return true;
@@ -1423,9 +1425,10 @@ function demoIdentityOk(data, body, staff) {
   if (!bound || isAdminName(bound, adminsOf(data))) return true;
   return sameStaff(bound, staff);
 }
-function cleanAssignee(value, author, staff) {
+function cleanAssignee(value, author, staff, sales) {
   const name = String(value || "").trim();
   if (!name || name === "全部") return "";
+  if (isSalesName(name, sales) || isAdminName(name)) return null;
   if (!staff.includes(name) || sameStaff(name, author)) return null;
   return name;
 }
@@ -1623,7 +1626,7 @@ function reduce(data, body) {
       if (handoverAdmin) author = handoverAdmin;
       else if (!memberList(data.settings).includes(author)) return { ok: false, error: "请选择客服" };
       if (!demoIdentityOk(data, body, author)) return { ok: false, error: "身份不匹配" };
-      assignee = cleanAssignee(body.assignee, author, memberList(data.settings));
+      assignee = cleanAssignee(body.assignee, author, data.settings.staff, data.settings.sales);
       if (assignee === null) return { ok: false, error: "交接对象不正确" };
     } else author = adminActor(data, body, author);
     if (author.length > 40) return { ok: false, error: "名字不正确" };
@@ -1706,7 +1709,7 @@ function reduce(data, body) {
     if (site && site !== "ALL" && !data.settings.sites.includes(site)) return { ok: false, error: "站点不正确" };
     let assignee = "";
     if (item.type === "handover") {
-      assignee = cleanAssignee(body.assignee, item.author, memberList(data.settings));
+      assignee = cleanAssignee(body.assignee, item.author, data.settings.staff, data.settings.sales);
       if (assignee === null) return { ok: false, error: "交接对象不正确" };
     }
     const link = cleanLink(body.link);
@@ -2482,7 +2485,7 @@ function publish() {
     : (type === "reminder" ? true : type === "notice" && pinOn);
   if (!content) { toast("请填写内容"); return; }
   if (!editing && type === "handover" && !author) { state.meMenu = true; toast("请先选择你的名字"); render(); return; }
-  if (type === "handover" && assignee && (sameStaff(assignee, author) || !memberList(store.settings).includes(assignee))) { toast("交接对象不正确"); return; }
+  if (type === "handover" && cleanAssignee(assignee, author, store.settings.staff, store.settings.sales) !== assignee) { toast("交接对象不正确"); return; }
   if (imageBusy) { toast("图片还在处理"); return; }
   const link = cleanLink(document.getElementById("composer-link") ? document.getElementById("composer-link").value : "");
   if (link === null) { toast("链接需要以 https://、http:// 或 t.me/ 开头"); return; }
