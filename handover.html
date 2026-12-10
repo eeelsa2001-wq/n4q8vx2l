@@ -759,6 +759,61 @@
   <img id="lightbox-img" alt="">
 </div>
 <script>
+function finiteEpochMs(value) {
+  if (!Number.isFinite(value)) return NaN;
+  if (value >= 1e9 && value < 1e12) return value * 1000;
+  return value;
+}
+function wallClockMs(year, month, day, hour, minute, second, fraction) {
+  const y = Number(year);
+  const mo = Number(month);
+  const d = Number(day);
+  const h = Number(hour);
+  const mi = Number(minute);
+  const s = second == null || second === "" ? 0 : Number(second);
+  const frac = fraction ? Number(String(fraction).slice(0, 3).padEnd(3, "0")) : 0;
+  if (![y, mo, d, h, mi, s, frac].every(Number.isFinite)) return NaN;
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h < 0 || h > 23 || mi < 0 || mi > 59 || s < 0 || s > 59) return NaN;
+  const ms = Date.UTC(y, mo - 1, d, h - 8, mi, s, frac);
+  if (!Number.isFinite(ms)) return NaN;
+  const check = new Date(ms + 8 * 3600000);
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d || check.getUTCHours() !== h) return NaN;
+  return ms;
+}
+function parseSortTime(value) {
+  if (value instanceof Date) {
+    const time = value.getTime();
+    return Number.isFinite(time) ? time : NaN;
+  }
+  if (typeof value === "number") return finiteEpochMs(value);
+  if (value == null || value === "") return NaN;
+  const text = String(value).trim();
+  if (!text) return NaN;
+  if (/^[+-]?\d+(?:\.\d+)?$/.test(text)) return finiteEpochMs(Number(text));
+  const wall = text.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?$/);
+  if (wall) return wallClockMs(wall[1], wall[2], wall[3], wall[4], wall[5], wall[6], wall[7]);
+  const day = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (day) return wallClockMs(day[1], day[2], day[3], 0, 0, 0, 0);
+  const parsed = Date.parse(text.indexOf(" ") >= 0 ? text.replace(" ", "T") : text);
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
+function compareCreated(a, b) {
+  const left = parseSortTime(a && a.created_at);
+  const right = parseSortTime(b && b.created_at);
+  const leftOk = Number.isFinite(left);
+  const rightOk = Number.isFinite(right);
+  if (leftOk !== rightOk) return leftOk ? -1 : 1;
+  if (leftOk && left !== right) return right - left;
+  return 0;
+}
+function compareOpenFeed(a, b) {
+  const typeOrder = { reminder: 0, notice: 1, handover: 2 };
+  const leftType = Object.prototype.hasOwnProperty.call(typeOrder, a && a.type) ? typeOrder[a.type] : 3;
+  const rightType = Object.prototype.hasOwnProperty.call(typeOrder, b && b.type) ? typeOrder[b.type] : 3;
+  if (leftType !== rightType) return leftType - rightType;
+  if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+  return compareCreated(a, b);
+}
 (function () {
   var params = new URLSearchParams(location.search);
   var chosen = "";
@@ -813,11 +868,17 @@
   if (matchedAdmin) who = '<button type="button" class="sup-badge" data-testid="supervisor-badge">' + esc(matchedAdmin) + "</button>";
   else if (bound) who = '<div class="who"><span class="who-btn static" data-testid="identity"><span class="who-name">' + esc(bound) + "</span></span></div>";
   header.innerHTML = '<div class="top"><h1>CS 交接板</h1><div class="tools">' + who + "</div></div>";
-  var html = "";
+  var open = [];
   for (var i = 0; i < data.items.length; i++) {
     var item = data.items[i];
     if (!item || !item.id || item.status === "resolved") continue;
-    html += '<article class="card ' + esc(item.type) + '" data-testid="item" data-type="' + esc(item.type) + '" data-id="' + esc(item.id) + '" data-pinned="' + (item.pinned ? "1" : "0") + '" data-status="' + (item.status === "resolved" ? "resolved" : "open") + '"><p class="content">' + esc(item.content) + "</p></article>";
+    open.push(item);
+  }
+  open.sort(compareOpenFeed);
+  var html = "";
+  for (var j = 0; j < open.length; j++) {
+    var row = open[j];
+    html += '<article class="card ' + esc(row.type) + '" data-testid="item" data-type="' + esc(row.type) + '" data-id="' + esc(row.id) + '" data-pinned="' + (row.pinned ? "1" : "0") + '" data-status="' + (row.status === "resolved" ? "resolved" : "open") + '"><p class="content">' + esc(row.content) + "</p></article>";
   }
   if (!html) return;
   feed.innerHTML = html;
@@ -1084,44 +1145,6 @@ function keepStamp(value) {
     return Number.isFinite(time) ? value.toISOString() : "";
   }
   return String(value);
-}
-function finiteEpochMs(value) {
-  if (!Number.isFinite(value)) return NaN;
-  if (value >= 1e9 && value < 1e12) return value * 1000;
-  return value;
-}
-function wallClockMs(year, month, day, hour, minute, second, fraction) {
-  const y = Number(year);
-  const mo = Number(month);
-  const d = Number(day);
-  const h = Number(hour);
-  const mi = Number(minute);
-  const s = second == null || second === "" ? 0 : Number(second);
-  const frac = fraction ? Number(String(fraction).slice(0, 3).padEnd(3, "0")) : 0;
-  if (![y, mo, d, h, mi, s, frac].every(Number.isFinite)) return NaN;
-  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h < 0 || h > 23 || mi < 0 || mi > 59 || s < 0 || s > 59) return NaN;
-  const ms = Date.UTC(y, mo - 1, d, h - 8, mi, s, frac);
-  if (!Number.isFinite(ms)) return NaN;
-  const check = new Date(ms + 8 * 3600000);
-  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d || check.getUTCHours() !== h) return NaN;
-  return ms;
-}
-function parseSortTime(value) {
-  if (value instanceof Date) {
-    const time = value.getTime();
-    return Number.isFinite(time) ? time : NaN;
-  }
-  if (typeof value === "number") return finiteEpochMs(value);
-  if (value == null || value === "") return NaN;
-  const text = String(value).trim();
-  if (!text) return NaN;
-  if (/^[+-]?\d+(?:\.\d+)?$/.test(text)) return finiteEpochMs(Number(text));
-  const wall = text.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?$/);
-  if (wall) return wallClockMs(wall[1], wall[2], wall[3], wall[4], wall[5], wall[6], wall[7]);
-  const day = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (day) return wallClockMs(day[1], day[2], day[3], 0, 0, 0, 0);
-  const parsed = Date.parse(text.indexOf(" ") >= 0 ? text.replace(" ", "T") : text);
-  return Number.isFinite(parsed) ? parsed : NaN;
 }
 function hasSortTime(value) {
   return Number.isFinite(parseSortTime(value));
@@ -1932,7 +1955,7 @@ function grouped(list) {
   const buckets = { reminder: [], notice: [], handover: [] };
   list.forEach((item) => { if (buckets[item.type]) buckets[item.type].push(item); });
   TYPES.forEach((type) => {
-    buckets[type].sort((a, b) => (a.pinned !== b.pinned ? (a.pinned ? -1 : 1) : String(b.created_at).localeCompare(String(a.created_at))));
+    buckets[type].sort(compareOpenFeed);
   });
   return buckets;
 }
