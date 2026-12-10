@@ -807,11 +807,9 @@ function compareCreated(a, b) {
   return 0;
 }
 function compareOpenFeed(a, b) {
-  const typeOrder = { reminder: 0, notice: 1, handover: 2 };
-  const leftType = Object.prototype.hasOwnProperty.call(typeOrder, a && a.type) ? typeOrder[a.type] : 3;
-  const rightType = Object.prototype.hasOwnProperty.call(typeOrder, b && b.type) ? typeOrder[b.type] : 3;
-  if (leftType !== rightType) return leftType - rightType;
-  if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+  const leftPinned = Boolean(a && a.pinned);
+  const rightPinned = Boolean(b && b.pinned);
+  if (leftPinned !== rightPinned) return leftPinned ? -1 : 1;
   return compareCreated(a, b);
 }
 (function () {
@@ -1951,17 +1949,8 @@ function unreadItems() {
   if (!state.me) return [];
   return store.items.filter((item) => isUnreadFor(state.me, item) && matchesSite(item));
 }
-function grouped(list) {
-  const buckets = { reminder: [], notice: [], handover: [] };
-  list.forEach((item) => { if (buckets[item.type]) buckets[item.type].push(item); });
-  TYPES.forEach((type) => {
-    buckets[type].sort(compareOpenFeed);
-  });
-  return buckets;
-}
 function ordered(list) {
-  const buckets = grouped(list);
-  return TYPES.reduce((all, type) => all.concat(buckets[type]), []);
+  return list.slice().sort(compareOpenFeed);
 }
 function namesFor(item) {
   if (item.type === "handover" && item.assignee) return [item.assignee];
