@@ -512,6 +512,7 @@
     font-weight: 700;
   }
   .edit-btn + .act-btn { margin-left: 6px; }
+  .edit-btn.del-btn { margin-left: 6px; color: var(--ios-red); }
   .act-btn:active, .edit-btn:active, .fab:active, .primary:active { transform: scale(0.98); }
   .admin-line { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-top: 4px; }
   .admin-line button { min-height: 27px; padding: 0 7px; border-radius: 8px; color: #8E8E93; font-size: 11px; font-weight: 700; }
@@ -2139,12 +2140,15 @@ function cardHtml(item) {
   const editHtml = item.type === "handover" && !item.uploading && sameStaff(state.me, item.author)
     ? '<button type="button" class="edit-btn" data-action="edit" data-id="' + esc(item.id) + '" data-testid="edit">编辑</button>'
     : "";
+  const delHtml = item.type === "handover" && item.status !== "resolved" && !item.uploading && sameStaff(state.me, item.author)
+    ? '<button type="button" class="edit-btn del-btn" data-action="delete-own" data-id="' + esc(item.id) + '" data-testid="delete-own">删除</button>'
+    : "";
   return '<article class="card ' + item.type + (state.flashId === item.id ? " flash" : "") + '" data-testid="item" data-type="' + esc(item.type) + '" data-id="' + esc(item.id) + '" data-site="' + esc(item.site) + '" data-status="' + item.status + '" data-pinned="' + (item.pinned ? "1" : "0") + '">'
     + '<div class="card-head"><div class="card-lead"><span class="kind"><span class="emoji" aria-hidden="true">' + kind.icon + "</span>" + esc(kind.label) + '</span><span class="meta">' + esc(meta) + "</span></div>"
     + '<span class="site-pill ' + tone + '">' + esc(site) + "</span></div>"
     + '<p class="content">' + esc(item.content) + "</p>"
     + extrasHtml(item)
-    + '<div class="card-foot">' + readsHtml(item) + editHtml + actHtml + "</div>" + adminLineHtml(item) + "</article>";
+    + '<div class="card-foot">' + readsHtml(item) + editHtml + delHtml + actHtml + "</div>" + adminLineHtml(item) + "</article>";
 }
 function adminLineHtml(item) {
   if (!state.admin || item.uploading) return "";
@@ -2360,8 +2364,8 @@ function maybePromptBind() {
   if (state.modalOpen && (mode === "bind" || mode === "pin")) return;
   openBind();
 }
-function openConfirm(id) {
-  showModal('<div class="sheet" data-testid="confirm-modal"><div class="handle"></div><div class="sheet-body"><h2 id="modal-title">删除这条？</h2><p class="sub">删除后不能恢复。</p></div><div class="sheet-foot"><div class="confirm-row"><button type="button" class="ghost" data-action="close">取消</button><button type="button" class="danger-solid" data-action="confirm-delete" data-id="' + esc(id) + '" data-testid="confirm-delete">删除</button></div></div></div>', "confirm");
+function openConfirm(id, own) {
+  showModal('<div class="sheet" data-testid="confirm-modal"><div class="handle"></div><div class="sheet-body"><h2 id="modal-title">' + (own ? "确定删除这条吗？" : "删除这条？") + '</h2><p class="sub">删除后不能恢复。</p></div><div class="sheet-foot"><div class="confirm-row"><button type="button" class="ghost" data-action="close">取消</button><button type="button" class="danger-solid" data-action="confirm-delete" data-id="' + esc(id) + '"' + (own ? ' data-own="1"' : "") + ' data-testid="confirm-delete">删除</button></div></div></div>', "confirm");
 }
 function setPinBuffer(next) {
   if (pinEditing) return;
@@ -2872,7 +2876,12 @@ function onClick(event) {
   if (action === "admin-archive") { markResolve(btn.dataset.id, true); return; }
   if (action === "pin") { markPin(btn.dataset.id); return; }
   if (action === "delete") { if (state.admin) openConfirm(btn.dataset.id); return; }
-  if (action === "confirm-delete") { removeItem(btn.dataset.id); return; }
+  if (action === "delete-own") {
+    const item = store.items.find((row) => row.id === btn.dataset.id);
+    if (item && item.type === "handover" && item.status !== "resolved" && sameStaff(state.me, item.author)) openConfirm(item.id, true);
+    return;
+  }
+  if (action === "confirm-delete") { removeItem(btn.dataset.id, btn.dataset.own === "1"); return; }
   if (action === "clear-search") {
     state.archiveQuery = "";
     render();
@@ -2958,8 +2967,8 @@ function markPin(id) {
   optimisticCommit(id, (row) => { row.pinned = next; }, { action: "toggle_pin", id: id, pin: state.pin });
   toast(next ? "已置顶" : "已取消置顶");
 }
-function removeItem(id) {
-  if (!state.admin) return;
+function removeItem(id, own) {
+  if (!own && !state.admin) return;
   const at = store.items.findIndex((row) => row.id === id);
   if (at < 0) return;
   const removed = store.items[at];
@@ -2977,7 +2986,7 @@ function removeItem(id) {
         saveDemo();
         return;
       }
-      const result = await apiPost({ action: "delete_item", id: id, pin: state.pin });
+      const result = await apiPost(own ? { action: "delete_own_item", id: id, staff: state.me, tg_id: telegramId() } : { action: "delete_item", id: id, pin: state.pin });
       if (!result.ok) throw new Error(result.error || "操作失败");
       delete inflightDeletes[id];
       persistCache();
