@@ -49,10 +49,29 @@
     backdrop-filter: blur(8px);
     border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
   }
-  .top { display: flex; justify-content: space-between; gap: 0.75rem; }
+  .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
+  .title-block { min-width: 0; }
+  .kicker-row { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
+  .page-switch {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    height: 1.5rem;
+    padding: 0 0.6rem;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: var(--primary);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .page-switch:active { background: var(--secondary); }
   .kicker, .clock-label, .hint, .legend, footer { color: var(--muted); font-size: 0.75rem; }
   h1 { margin: 0; font-size: 1.25rem; letter-spacing: -0.02em; }
-  .clock { text-align: right; }
+  .clock { flex: none; text-align: right; }
   .clock strong { font-size: 0.875rem; font-variant-numeric: tabular-nums; }
   .tabs {
     display: grid;
@@ -204,8 +223,11 @@
 <div class="wrap">
   <header>
     <div class="top">
-      <div>
-        <div class="kicker">CS · 只读</div>
+      <div class="title-block">
+        <div class="kicker-row">
+          <div class="kicker">CS · 只读</div>
+          <a class="page-switch" id="to-handover" href="./handover.html">📝 交接板</a>
+        </div>
         <h1>炸图排班</h1>
       </div>
       <div class="clock">
@@ -484,6 +506,19 @@
       apply();
     }
   }
+})();
+</script>
+<script>
+(function () {
+  var link = document.getElementById("to-handover");
+  if (!link) return;
+  link.addEventListener("click", function (event) {
+    event.preventDefault();
+    var hash = String(location.hash || "");
+    var target = link.getAttribute("href") || "./handover.html";
+    if (hash.indexOf("tgWebAppData") !== -1) target += hash;
+    location.href = target;
+  });
 })();
 </script>
 </body>

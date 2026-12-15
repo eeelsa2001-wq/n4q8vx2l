@@ -56,6 +56,23 @@
     backdrop-filter: saturate(180%) blur(16px);
   }
   .top { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+  .page-switch {
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    margin: 0 0 4px;
+    padding: 0 9px;
+    border-radius: 999px;
+    background: rgba(0, 122, 255, 0.08);
+    color: var(--blue);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .page-switch:active { opacity: 0.72; }
   h1 {
     margin: 0;
     flex: 1 1 auto;
@@ -246,7 +263,7 @@
     padding: 12px 12px 10px;
     margin: 0 0 8px;
     box-shadow: var(--shadow);
-    scroll-margin-top: 168px;
+    scroll-margin-top: 197px;
     scroll-margin-bottom: 120px;
   }
   .card.reminder {
@@ -866,7 +883,7 @@ function compareOpenFeed(a, b) {
   var who = "";
   if (matchedAdmin) who = '<button type="button" class="sup-badge" data-testid="supervisor-badge">' + esc(matchedAdmin) + "</button>";
   else if (bound) who = '<div class="who"><span class="who-btn static" data-testid="identity"><span class="who-name">' + esc(bound) + "</span></span></div>";
-  header.innerHTML = '<div class="top"><h1>CS 交接板</h1><div class="tools">' + who + "</div></div>";
+  header.innerHTML = '<a class="page-switch" data-page-switch href="./index.html">📅 炸图表</a><div class="top"><h1>CS 交接板</h1><div class="tools">' + who + "</div></div>";
   var open = [];
   for (var i = 0; i < data.items.length; i++) {
     var item = data.items[i];
@@ -2081,7 +2098,7 @@ function headerHtml() {
   const lock = state.tgSupervisor || tgLockedStaff() || (inTelegram() && state.hydrated && !state.tgBound)
     ? ""
     : '<button type="button" class="icon-btn lock" data-action="admin" data-testid="admin-lock" data-admin="' + (state.admin ? "1" : "0") + '" aria-label="' + (state.admin ? "主管菜单" : "主管") + '">' + lockIcon() + "</button>";
-  return '<div class="top"><h1>CS 交接板</h1><div class="tools">' + badge + whoHtml() + '<button type="button" class="icon-btn" data-action="refresh" data-testid="refresh" aria-label="刷新" aria-busy="' + (state.refreshing ? "true" : "false") + '">' + refreshIcon() + "</button>" + lock + "</div></div>" + segmentHtml() + chipsHtml() + searchHtml();
+  return '<a class="page-switch" data-page-switch href="./index.html">📅 炸图表</a><div class="top"><h1>CS 交接板</h1><div class="tools">' + badge + whoHtml() + '<button type="button" class="icon-btn" data-action="refresh" data-testid="refresh" aria-label="刷新" aria-busy="' + (state.refreshing ? "true" : "false") + '">' + refreshIcon() + "</button>" + lock + "</div></div>" + segmentHtml() + chipsHtml() + searchHtml();
 }
 function searchHtml() {
   if (state.view !== "archived") return "";
@@ -2790,6 +2807,15 @@ function useBuiltinApi() {
   });
 }
 function onClick(event) {
+  const pageSwitch = event.target.closest("[data-page-switch]");
+  if (pageSwitch) {
+    event.preventDefault();
+    const hash = String(location.hash || "");
+    let target = pageSwitch.getAttribute("href") || "./index.html";
+    if (hash.indexOf("tgWebAppData") !== -1) target += hash;
+    location.href = target;
+    return;
+  }
   if (event.target.id === "lightbox") { closeLightbox(); return; }
   const link = event.target.closest("a[data-external]");
   if (link) {
