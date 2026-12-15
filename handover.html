@@ -1429,9 +1429,19 @@ function memberList(settings) {
   return names;
 }
 function otherMembers(author) {
-  // Assignees stay on the CS staff list. Sales are not choices.
-  const staff = Array.isArray(store.settings.staff) ? store.settings.staff : [];
-  return staff.filter((name) => name && !sameStaff(name, author) && !isAdminName(name) && !isSalesName(name));
+  // Assignees: CS staff and Sales. Admins/supervisors and the author are not choices.
+  return memberList(store.settings).filter((name) => name && !sameStaff(name, author) && !isAdminName(name));
+}
+// Multiple assignees are stored comma separated in the existing assignee field.
+// Empty means 全部 (everyone). Old single-name values still work.
+function splitAssignees(value) {
+  return String(value || "").split(/[,，、]/).map((part) => part.trim()).filter((part) => part && part !== "全部");
+}
+function isAssigneeOf(item, name) {
+  return splitAssignees(item && item.assignee).some((who) => sameStaff(who, name));
+}
+function formatAssignees(value) {
+  return splitAssignees(value).join("、");
 }
 function demoAdminOk(data, body) {
   if (String(body.pin || "") === DEMO_PIN) return true;
@@ -1448,11 +1458,18 @@ function demoIdentityOk(data, body, staff) {
   return sameStaff(bound, staff);
 }
 function cleanAssignee(value, author, staff, sales) {
-  const name = String(value || "").trim();
-  if (!name || name === "全部") return "";
-  if (isSalesName(name, sales) || isAdminName(name)) return null;
-  if (!staff.includes(name) || sameStaff(name, author)) return null;
-  return name;
+  const parts = splitAssignees(value);
+  if (!parts.length) return "";
+  const staffList = Array.isArray(staff) ? staff : [];
+  const salesList = Array.isArray(sales) ? sales : [];
+  const out = [];
+  for (const part of parts) {
+    if (isAdminName(part)) return null;
+    const canon = staffList.find((name) => sameStaff(name, part)) || salesList.find((name) => sameStaff(name, part)) || "";
+    if (!canon || sameStaff(canon, author)) return null;
+    if (!out.some((name) => sameStaff(name, canon))) out.push(canon);
+  }
+  return out.join(",");
 }
 function canonicalSite(raw) {
   const site = String(raw || "").trim();
@@ -1675,7 +1692,7 @@ function reduce(data, body) {
     const staff = String(body.staff || "").trim();
     if (!staff || staff.length > 40 || /[,，]/.test(staff)) return { ok: false, error: "缺少名字" };
     if (!demoIdentityOk(data, body, staff)) return { ok: false, error: "只能标记自己的已读" };
-    if (item.type === "handover" && item.assignee && !sameStaff(staff, item.assignee)) return { ok: false, error: "这条只需要交接对象已读" };
+    if (item.type === "handover" && splitAssignees(item.assignee).length && !isAssigneeOf(item, staff)) return { ok: false, error: "这条只需要交接对象已读" };
     const at = item.read_by.findIndex((name) => sameStaff(name, staff));
     const added = at < 0;
     if (at >= 0) item.read_by.splice(at, 1);
@@ -1690,8 +1707,8 @@ function reduce(data, body) {
     if (!demoIdentityOk(data, body, staff)) return { ok: false, error: "身份不匹配" };
     if (item.type !== "handover" && !admin) return { ok: false, error: "只有主管可以处理" };
     if (item.type === "handover" && !admin && !rawStaff) return { ok: false, error: "请先选择你的名字" };
-    if (item.type === "handover" && item.assignee && !admin && !sameStaff(rawStaff, item.assignee)) {
-      const seen = item.read_by.some((name) => sameStaff(name, item.assignee));
+    if (item.type === "handover" && splitAssignees(item.assignee).length && !admin && !isAssigneeOf(item, rawStaff)) {
+      const seen = assigneesRead(item);
       if (!seen) return { ok: false, error: "等交接对象看过再归档" };
     }
     if (item.status === "resolved") {
@@ -1943,7 +1960,7 @@ function visibleItems() {
 }
 function isUnreadFor(name, item) {
   if (!name || item.status === "resolved") return false;
-  if (item.type === "handover" && item.assignee && !sameStaff(name, item.assignee)) return false;
+  if (item.type === "handover" && splitAssignees(item.assignee).length && !isAssigneeOf(item, name)) return false;
   return !item.read_by.some((who) => sameStaff(who, name));
 }
 function unreadItems() {
@@ -1954,7 +1971,7 @@ function ordered(list) {
   return list.slice().sort(compareOpenFeed);
 }
 function namesFor(item) {
-  if (item.type === "handover" && item.assignee) return [item.assignee];
+  if (item.type === "handover" && splitAssignees(item.assignee).length) return splitAssignees(item.assignee);
   // Unread receipts are CS staff. Sales show here only after they have read.
   const names = store.settings.staff.slice();
   item.read_by.forEach((name) => { if (!names.some((who) => sameStaff(who, name))) names.push(name); });
@@ -1970,8 +1987,13 @@ function kindOf(item) {
   if (item.type === "notice") return { icon: "📣", label: "大群通知" };
   return { icon: "📝", label: "交接" };
 }
-function assigneeHasRead(item) {
-  return Boolean(item.assignee) && item.read_by.some((name) => sameStaff(name, item.assignee));
+function assigneeReadSelf(item, name) {
+  return isAssigneeOf(item, name) && item.read_by.some((who) => sameStaff(who, name));
+}
+// True once every assignee has read (a single assignee: once that person has read).
+function assigneesRead(item) {
+  const list = splitAssignees(item.assignee);
+  return list.length > 0 && list.every((who) => item.read_by.some((name) => sameStaff(name, who)));
 }
 function everyoneRead(item, staffList) {
   const roster = Array.isArray(staffList) ? staffList : [];
@@ -1979,9 +2001,10 @@ function everyoneRead(item, staffList) {
 }
 function autoArchiveOnRead(item, staff, staffList, added) {
   if (!added || item.status === "resolved") return false;
-  const assigned = item.type === "handover" && String(item.assignee || "").trim();
+  const assigned = item.type === "handover" && splitAssignees(item.assignee).length > 0;
   if (assigned) {
-    if (!sameStaff(staff, item.assignee)) return false;
+    // With several assignees, archive only after all of them have read.
+    if (!isAssigneeOf(item, staff) || !assigneesRead(item)) return false;
   } else if (!everyoneRead(item, staffList)) return false;
   item.status = "resolved";
   item.resolved_by = staff;
@@ -1997,12 +2020,12 @@ function markMeAction() {
 }
 function actionFor(item) {
   if (item.status === "resolved") return { action: "resolve", label: "已处理", cls: "done", testid: "resolve" };
-  const assigned = item.type === "handover" && item.assignee;
-  const isAssignee = assigned && sameStaff(state.me, item.assignee);
-  if (isAssignee && !assigneeHasRead(item)) return markMeAction();
+  const assigned = item.type === "handover" && splitAssignees(item.assignee).length > 0;
+  const isAssignee = assigned && isAssigneeOf(item, state.me);
+  if (isAssignee && !assigneeReadSelf(item, state.me)) return markMeAction();
   if (isAssignee) return { action: "resolve", label: "已处理", cls: "done", testid: "resolve" };
-  if (assigned && !state.admin && !assigneeHasRead(item)) return null;
-  if (assigned && !state.admin && assigneeHasRead(item)) return { action: "resolve", label: "已处理", cls: "done", testid: "resolve" };
+  if (assigned && !state.admin && !assigneesRead(item)) return null;
+  if (assigned && !state.admin && assigneesRead(item)) return { action: "resolve", label: "已处理", cls: "done", testid: "resolve" };
   if (!state.me || !item.read_by.some((name) => sameStaff(name, state.me))) return markMeAction();
   if (item.type === "handover" || state.admin) return { action: "resolve", label: "已处理", cls: "done", testid: "resolve" };
   return null;
@@ -2133,7 +2156,7 @@ function cardHtml(item) {
   const site = isAllSite(item.site) ? "全站点" : item.site;
   const when = formatStamp(item.created_at);
   let who = item.author || "未署名";
-  if (item.type === "handover" && item.assignee) who += " → " + item.assignee;
+  if (item.type === "handover" && splitAssignees(item.assignee).length) who += " → " + formatAssignees(item.assignee);
   const meta = " · " + who + (when ? " · " + when : "");
   const act = actionFor(item);
   const actHtml = act ? '<button type="button" class="act-btn ' + act.cls + '" data-action="' + act.action + '" data-id="' + esc(item.id) + '" data-testid="' + act.testid + '">' + act.label + "</button>" : "";
@@ -2222,7 +2245,7 @@ function composerSnapshot() {
     content: contentEl ? contentEl.value : "",
     link: linkEl ? linkEl.value : "",
     site: chosen("site"),
-    assignee: chosen("assignee"),
+    assignee: chosenAssignees(),
     pinned: document.querySelector('#modal [data-group="pinned"][aria-pressed="true"]') != null
   };
 }
@@ -2233,14 +2256,18 @@ function siteDefaultFor(type, preferred, sites, hasPreference) {
   if (!hasPreference && type === "handover" && sites[0]) return sites[0];
   return "ALL";
 }
+// Returns the selected assignees as an array (empty = 全部).
 function assigneeDefault(author, preferred, hasPreference) {
   const others = otherMembers(author);
   if (hasPreference) {
-    if (!preferred || preferred === "全部") return "";
-    if (others.some((name) => sameStaff(name, preferred))) return others.find((name) => sameStaff(name, preferred)) || "";
-    return "";
+    const picked = [];
+    splitAssignees(preferred).forEach((part) => {
+      const hit = others.find((name) => sameStaff(name, part));
+      if (hit && !picked.includes(hit)) picked.push(hit);
+    });
+    return picked;
   }
-  return others[0] || "";
+  return others[0] ? [others[0]] : [];
 }
 function showImagePreview() {
   const preview = document.getElementById("image-preview");
@@ -2288,7 +2315,7 @@ function openComposer(type, source) {
   const assigneeValue = assigneeDefault(handoverAuthor, editing ? editing.assignee : snap ? snap.assignee : "", hasAssigneePreference);
   const others = otherMembers(handoverAuthor);
   const assigneeButtons = type === "handover"
-    ? '<div class="field"><p>交接给谁</p><div class="choices" data-testid="assignee-choices">' + choice("全部", "assignee", "", assigneeValue === "") + others.map((name) => choice(esc(name), "assignee", name, name === assigneeValue)).join("") + "</div></div>"
+    ? '<div class="field"><p>交接给谁（可多选）</p><div class="choices" data-testid="assignee-choices" aria-multiselectable="true">' + choice("全部", "assignee", "", assigneeValue.length === 0) + others.map((name) => choice(esc(name), "assignee", name, assigneeValue.includes(name))).join("") + "</div></div>"
     : "";
   const pinOn = editing ? Boolean(editing.pinned) : Boolean(snap && snap.pinned);
   const pinToggle = type === "notice" ? '<div class="field"><div class="choices">' + choice("同时置顶", "pinned", "1", pinOn) + "</div></div>" : "";
@@ -2380,6 +2407,13 @@ function setPinBuffer(next) {
   const ready = pinBuffer.length === 4;
   pinEditing = false;
   if (ready) submitPin(pinBuffer);
+}
+// Selected assignees, comma separated in button order; "" = 全部.
+function chosenAssignees() {
+  return Array.from(document.querySelectorAll('#modal [data-group="assignee"][aria-pressed="true"]'))
+    .map((el) => String(el.dataset.value || "").trim())
+    .filter(Boolean)
+    .join(",");
 }
 function chosen(group) {
   const el = document.querySelector('#modal [data-group="' + group + '"][aria-pressed="true"]');
@@ -2494,7 +2528,7 @@ function publish() {
   const site = canonicalSite(chosen("site"));
   const shift = "";
   const author = editing ? editing.author : (type === "handover" ? (state.me || "") : actingAdminName());
-  const assignee = type === "handover" ? (chosen("assignee") || "") : "";
+  const assignee = type === "handover" ? chosenAssignees() : "";
   const pinOn = document.querySelector('#modal [data-group="pinned"][aria-pressed="true"]') != null;
   const pinned = editing
     ? (type === "notice" ? pinOn : editing.pinned)
@@ -2851,6 +2885,20 @@ function onClick(event) {
       btn.setAttribute("aria-pressed", btn.getAttribute("aria-pressed") === "true" ? "false" : "true");
       return;
     }
+    if (btn.dataset.group === "assignee") {
+      // Multi-select: 全部 clears the individual picks; picking a person clears 全部;
+      // clearing the last person falls back to 全部.
+      const group = Array.from(document.querySelectorAll('#modal [data-group="assignee"]'));
+      const isAllBtn = (el) => !String(el.dataset.value || "").trim();
+      if (isAllBtn(btn)) {
+        group.forEach((el) => el.setAttribute("aria-pressed", isAllBtn(el) ? "true" : "false"));
+        return;
+      }
+      btn.setAttribute("aria-pressed", btn.getAttribute("aria-pressed") === "true" ? "false" : "true");
+      const any = group.some((el) => !isAllBtn(el) && el.getAttribute("aria-pressed") === "true");
+      group.forEach((el) => { if (isAllBtn(el)) el.setAttribute("aria-pressed", any ? "false" : "true"); });
+      return;
+    }
     document.querySelectorAll('#modal [data-group="' + btn.dataset.group + '"]').forEach((el) => el.setAttribute("aria-pressed", el === btn ? "true" : "false"));
     return;
   }
@@ -2928,7 +2976,7 @@ function markRead(id, staff) {
   const item = store.items.find((row) => row.id === id);
   if (!name) { state.meMenu = true; toast("请先选择你的名字"); render(); return; }
   if (tgLockedStaff() && !sameStaff(name, state.me)) { toast("只能标记自己的已读"); return; }
-  if (item && item.type === "handover" && item.assignee && !state.admin && !sameStaff(state.me, item.assignee)) { toast("这条只需要交接对象已读"); return; }
+  if (item && item.type === "handover" && splitAssignees(item.assignee).length && !state.admin && !isAssigneeOf(item, state.me)) { toast("这条只需要交接对象已读"); return; }
   let archived = false;
   optimisticCommit(id, (item) => {
     const at = item.read_by.indexOf(name);
